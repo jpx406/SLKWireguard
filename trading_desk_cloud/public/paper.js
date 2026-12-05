@@ -406,6 +406,12 @@ $("#paperSetForm").onsubmit = async (e) => {
   try { await api("/api/paper/settings", { method: "PUT", body: JSON.stringify({ settings: s }) }); $("#paperSetDlg").close(); loadPaper(); }
   catch (err) { $("#paperSetErr").textContent = err.message; }
 };
+$("#btnPaperAdd").onclick = async () => {
+  const f = $("#paperSetForm"), amount = Number(f.add_cash.value);
+  if (!(amount >= 1)) { $("#paperSetErr").textContent = "Type the amount to add (at least $1)."; return; }
+  try { await api("/api/paper/deposit", { method: "POST", body: JSON.stringify({ amount }) }); f.add_cash.value = ""; $("#paperSetDlg").close(); loadPaper(); }
+  catch (err) { $("#paperSetErr").textContent = err.message; }
+};
 $("#btnPaperReset").onclick = async () => {
   const cash = Number($("#paperSetForm").starting_cash.value);
   if (!(await askConfirm({ title: `Reset your paper account to ${money(cash)}?`, message: "All paper orders, positions and trade history are deleted. This can't be undone.", confirm: "Reset Account" }))) return;

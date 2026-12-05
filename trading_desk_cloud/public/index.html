@@ -567,6 +567,8 @@
       </div>
     </fieldset>
     <fieldset><legend>Reset account</legend>
+      <div class="row gap"><label>Add paper money ($)<input name="add_cash" type="number" step="100" min="1" placeholder="e.g. 5000"></label>
+      <button type="button" id="btnPaperAdd" class="primary">Add Money</button><span class="dim small">keeps every order, position and the history</span></div>
       <div class="row gap"><label>Starting cash ($)<input name="starting_cash" type="number" step="100" min="100"></label>
       <button type="button" id="btnPaperReset" class="ghost">Reset with This Amount…</button><span class="dim small">deletes all paper orders, positions and history</span></div>
     </fieldset>

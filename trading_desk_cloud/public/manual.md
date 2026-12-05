@@ -377,6 +377,8 @@ A candle pattern alone is weak evidence. The desk therefore adds context:
 
 ---
 
+**Adding paper money.** Paper Trading › Settings › "Add paper money": type an amount and press **Add Money**. Orders, positions and history stay as they are. The amount is added to your cash and to the money you put in, so it does not count as profit and does not move the drawdown guard. Your return in % is then measured on the larger total. "Reset with This Amount" is still there and still deletes everything.
+
 ## 10. Monitor and chart windows
 
 **Monitor** is a grid of live charts (2×2 up to 4×3) of your watchlist or any symbols you type, each with signals and a plan-status line, plus one combined signal feed. **Windows** opens charts in separate browser windows for several screens. Use these to watch; use Auto Trader to act.

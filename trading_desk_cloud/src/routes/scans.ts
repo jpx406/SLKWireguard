@@ -1,7 +1,7 @@
 // Routes: crypto desk, the learning loop, winners, plans, Deep Analysis, scans and routines, journal.
 // Moved verbatim out of the single router that used to hold every route (src/index.ts); the order of the checks is unchanged.
 import type { Env } from "../env";
-import { resetAccount, summary } from "../paper";
+import { addCash, resetAccount, summary } from "../paper";
 import { getSettings, setSetting, getSetting, normalizeTrade, tradeStats, type Trade } from "../db";
 import { candles, quotes, INTERVALS, SYMBOL_RE, marketInfo } from "../market";
 import { ENGINES, capBlocks, isEngine, recordSpend, usageReport } from "../cost";
@@ -111,6 +111,12 @@ export async function scanRoutes(c: Ctx): Promise<Response | null> {
   // The plan a chart watches for this symbol (your position / order, today's recommendation, or a Deep Analysis).
   const plm = path.match(/^\/plan\/([A-Za-z0-9.\-^=]{1,15})$/);
   if (plm && m === "GET") return json({ symbol: plm[1].toUpperCase(), plan: await planFor(env.DB, who.user, plm[1].toUpperCase()) });
+  if (path === "/paper/deposit" && m === "POST") {
+    const amount = Math.round(Number((await body<{ amount?: unknown }>(req)).amount) * 100) / 100, cur = (await summary(env.DB, who.user)).account.starting_cash;
+    if (!(amount >= 1 && cur + amount <= 100_000_000)) return bad("The amount must be at least $1, and the account can hold at most $100,000,000.");
+    await addCash(env.DB, who.user, amount);
+    return json(await summary(env.DB, who.user));
+  }
   if (path === "/paper/reset" && m === "POST") {
     const cash = Number((await body<{ starting_cash?: unknown }>(req)).starting_cash);
     if (!(cash >= 100 && cash <= 100_000_000)) return bad("Starting cash must be between $100 and $100,000,000.");

@@ -327,6 +327,14 @@ export async function resetAccount(db: D1Database, user: string, startingCash: n
   try { await db.prepare("DELETE FROM paper_auto WHERE user = ?").bind(user).run(); } catch { /* no chart autopilots yet */ }
 }
 
+/** Add paper money without touching orders, positions or history. The amount goes to cash, to the money put in
+ *  (starting_cash) and to the equity peak, so it never reads as profit and never moves the drawdown guard. */
+export async function addCash(db: D1Database, user: string, amount: number) {
+  const a = await getAccount(db, user);
+  await db.prepare("UPDATE paper_accounts SET starting_cash = starting_cash + ?, cash = cash + ?, peak_equity = CASE WHEN peak_equity IS NULL THEN NULL ELSE peak_equity + ? END WHERE user = ?").bind(amount, amount, amount, user).run();
+  try { await riskLog(db, user, "", "deposit", `paper money added: ${r2(amount)} (money put in is now ${r2(a.starting_cash + amount)})`); } catch { /* the log is optional */ }
+}
+
 /** Is the newest completed 1-minute bar recent? Age is measured from the END of that bar. */
 export async function freshness(symbol: string, maxMin?: number): Promise<{ fresh: boolean; age_min: number | null; phase: string }> {
   const phase = isCrypto(symbol) ? "open" : marketPhase();

@@ -177,6 +177,8 @@ Choose the mode on the order ticket, switch it any time with the **Exit** button
 
 Fills are simulated on your market data feed (Alpaca real-time, or delayed Yahoo), so real fills, slippage and liquidity will differ.
 
+**Adding paper money.** Paper Trading › Settings › "Add paper money": type an amount and press **Add Money**. Orders, positions and history stay as they are. The amount is added to your cash and to the money you put in, so it does not count as profit and does not move the drawdown guard. Your return in % is then measured on the larger total. "Reset with This Amount" is still there and still deletes everything.
+
 ## Chart ranges and trade-plan view
 
 - The chart opens on **1D** (today's session, 5m bars). The range buttons **1D, 5D, 1M, 3M, 1Y** load more history. Each range only offers the bar sizes that make sense for it: 1m/5m/15m for 1D, 15m/1h for 5D, daily for 1Y. Dotted lines mark session breaks. VWAP resets each session.
