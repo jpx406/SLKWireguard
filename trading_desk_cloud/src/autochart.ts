@@ -13,7 +13,7 @@ import { patternAllowed } from "./learn";
 import { gradeSignal, logSignal } from "./ml/engine";
 import { activeRules, ruleBlocks } from "./strategy";
 import { applyExit, dailyAtr, exitPolicy } from "./exits";
-import { deskConfig, entryTypeOf, inBlackout, type EntryType } from "./deskcfg";
+import { deskConfig, entryTypeOf, inBlackout, isSwing, type EntryType } from "./deskcfg";
 import { deepDecision } from "./deepmap";
 import { deepGate } from "./deepscore";
 
@@ -27,7 +27,7 @@ export type AutoRow = { user: string; symbol: string; amount_usd: number; rule: 
 export type Plan = {
   source: "position" | "order" | "brief" | "deep"; side: Side; entry: number; stop: number | null; targets: number[];
   time: number | null; setup: string; score?: number | null; rating?: string | null; label?: string; id?: string | null;
-  entered?: boolean; qty?: number | null; slot?: string | null; entry_type?: string | null; copy?: boolean; size_mult?: number; why?: string; flatten_longs?: boolean;
+  entered?: boolean; qty?: number | null; horizon?: string | null; slot?: string | null; entry_type?: string | null; copy?: boolean; size_mult?: number; why?: string; flatten_longs?: boolean;
 };
 
 const nowS = () => Math.floor(clockNow().getTime() / 1000);
@@ -68,7 +68,7 @@ export async function planFor(db: D1Database, user: string, symbol: string): Pro
     const entry = num(p.entry); if (entry === null) continue;
     const targets = (Array.isArray(p.targets) ? p.targets : []).map(num).filter((x): x is number => x !== null);
     const t = b.finished_at ? Math.floor(Date.parse(b.finished_at.replace(" ", "T") + "Z") / 1000) : null;
-    return { source: "brief", side: /short/i.test(String(p.bias || "")) ? "short" : "long", entry, stop: num(p.stop), targets, time: t, setup: String(p.setup || ""), score: num(p.score), label: b.label, id: b.id, slot: b.slot ?? null, entry_type: typeof p.entry_type === "string" ? p.entry_type : null,
+    return { source: "brief", side: /short/i.test(String(p.bias || "")) ? "short" : "long", entry, stop: num(p.stop), targets, time: t, setup: String(p.setup || ""), score: num(p.score), label: b.label, id: b.id, horizon: p.horizon === "swing" ? "swing" : "day", slot: b.slot ?? null, entry_type: typeof p.entry_type === "string" ? p.entry_type : null,
       copy: b.slot === "winners" || (Array.isArray(p.sources) && (p.sources as { type?: string }[]).some((x) => /insider|fund|13f|congress|politic|senat/i.test(String(x?.type || "")))) };
   }
   try {
@@ -219,12 +219,14 @@ export async function runChartAuto(db: D1Database) {
         const gone = (t1 !== null && (plan.side === "long" ? last >= t1 : last <= t1)) || (pet === "limit" && stop !== null && (plan.side === "long" ? last <= stop : last >= stop));
         if (!gone && stop !== null) {
           const qty = isCrypto(r.symbol) ? Math.round((budget / plan.entry) * 1e6) / 1e6 : Math.floor(budget / plan.entry);
-          if (qty > 0 && (isCrypto(r.symbol) || qty >= 1)) placed = { symbol: r.symbol, side: plan.side, type: "limit", price: plan.entry, qty, stop, target: t1, exit_mode: plan.source === "deep" || plan.copy ? "hold" : null,
+          if (qty > 0 && (isCrypto(r.symbol) || qty >= 1)) placed = { symbol: r.symbol, side: plan.side, type: "limit", price: plan.entry, qty, stop, target: t1, exit_mode: plan.source === "deep" || plan.copy || plan.horizon === "swing" ? "hold" : null,
             entry_type: plan.source === "deep" ? "limit" : entryTypeOf({ entry_type: plan.entry_type, setup: plan.setup, slot: plan.slot, side: plan.side, entry: plan.entry, last }),
             src: plan.source === "deep" ? "deep" : plan.copy ? "copy" : "chart_plan", client_id: `${r.symbol}:plan:${plan.id}:${plan.side}`, hold_days: plan.copy ? cfg.copy_hold_days : null, size_mult: plan.size_mult ?? 1,
             note: `Chart auto (${plan.source === "deep" ? `Deep Analysis ${plan.rating}` : plan.label || "recommendation"}): ${plan.setup}`.slice(0, 300) };
         }
       }
+      if (!placed && r.rule !== "plan" && isSwing(cfg) && !isCrypto(r.symbol)) { if (!plan) await note(db, r, "Swing mode: waiting for a swing plan for this symbol (candle-signal day trades are off)"); continue; }
+      if (placed && isSwing(cfg) && placed.exit_mode !== "hold" && !isCrypto(r.symbol)) { await note(db, r, "Swing mode: today's plan for this symbol is a day trade, so it is not traded"); continue; }
       if (!placed && r.rule !== "plan") {
         const bars = await barsOf(r.symbol);
         let hits = lastBarSignals(bars, 2).filter((h) => h.strong && (acct.s.auto_side === "both" || (acct.s.auto_side === "long") === (h.dir === "bullish")));

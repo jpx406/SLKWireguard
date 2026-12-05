@@ -79,7 +79,7 @@ async function deskEditor(t, app, tag) {
   t.eq(c1.config.sources_off, ['deep'], `${tag} · desk limits: unticking a source switches it off`);
   t.eq(c1.config.max_entries_per_symbol_per_day, cfg0.max_entries_per_symbol_per_day, `${tag} · desk limits: fields that were not touched keep their values`);
   const text = await line.textContent();
-  t.ok(/at most 7 entries a day, 3 open at once/.test(text) && /Switched off: Deep Analysis/.test(text), `${tag} · desk limits: the line on the screen updates at once`, text);
+  t.ok(/at most 7 entries a day, 3 open at once/i.test(text) && /Switched off: Deep Analysis/.test(text), `${tag} · desk limits: the line on the screen updates at once`, text);
   await go(app, 'dashboard');
   const dash = await page.locator('.pane[data-section="dashboard"] .desk-line').first().textContent().catch(() => '');
   t.ok(/3 open at once/.test(dash), `${tag} · desk limits: the Dashboard shows the same numbers`, dash);

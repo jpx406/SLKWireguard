@@ -16,3 +16,13 @@
   .subnav { padding: 6px 8px; } .subnav-group { display: none; } .subnav button { min-height: 36px; }
   a.small, .dim a, .tiny a { display: inline-block; padding: 4px 0; min-height: 24px; }
 }
+
+/* Swing mode: controls that only matter for day trading are not shown */
+body[data-desk-mode="swing"] .cw-switch:has(#masterSignals) { display: none; }
+.desk-mode { display: block; margin: 6px 0; line-height: 1.45; } .desk-mode input { vertical-align: middle; }
+
+/* Deep Analysis: the debate round by round */
+.deb-round { display: grid; grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.deb-side { padding: 6px 10px; border-radius: 8px; line-height: 1.45; } .deb-side.bull { background: rgba(22, 163, 74, .08); border-left: 3px solid var(--up); } .deb-side.bear { background: rgba(239, 68, 68, .07); border-left: 3px solid var(--down); }
+.deb-risk { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--panel-2); border-left: 3px solid var(--warn, #d9a441); }
+@media (max-width: 700px) { .deb-round { grid-template-columns: minmax(0, 1fr); } }

@@ -12,6 +12,7 @@ This manual explains every section of the desk, the strategy behind each one, ho
 
 ## Contents
 
+0. Swing mode: how the desk works now
 1. Core ideas you need first
 2. The screen: top bar, sidebar, right panel
 3. Auto Trader (the simple master control)
@@ -36,6 +37,35 @@ This manual explains every section of the desk, the strategy behind each one, ho
 22. Troubleshooting
 
 ---
+
+## 0. Swing mode: how the desk works now
+
+The desk is a **swing desk** by default. It looks for trades that last days, not minutes.
+
+**What the desk does in swing mode**
+
+1. After the close, the swing scan proposes a few swing plans (long only).
+2. Deep Analysis debates the best-scored ones: a bull and a bear argue, a risk desk comments, a manager gives a rating.
+3. A plan is traded on the paper account only if the debate agrees (manager Buy or Overweight, trader Buy).
+4. The position has a stop 2 × daily ATR away and a target at least 3 times the risk. It stays open up to 20 sessions.
+
+**What is off**
+
+- Day-trade plans and candle signals are not traded automatically.
+- The pre-market, pre-open, open, midday and power-hour routines do not run.
+- Monitor, Options Flow, ML Signals, Kronos, Replay and Crypto are hidden from the menu.
+- Positions are not closed at the end of the day.
+
+**What you do each day.** Open **Invest** once, after the close or before the open. Read the recommendations and the open positions. That is all swing mode asks of you.
+
+**Why a plan was not traded.** Look at the risk log in Paper Trading. "debate-gate" means Deep Analysis did not agree, did not finish within two hours, or was not run for that symbol (it runs only on the best-scored picks of each scan). "swing mode" means the plan was a day trade.
+
+**Settings.** On the desk line press **Change**:
+
+- **Mode**: "Swing" or "Day trading and swing". The second brings back every screen and routine.
+- **A swing plan is traded only after a fresh Deep Analysis agrees**: untick it to trade swing plans without the debate.
+
+The sections below describe every screen, including the ones swing mode hides.
 
 ## 1. Core ideas you need first
 
@@ -383,6 +413,8 @@ Names where several independent source types agree rank highest. Each becomes a 
 **Recommendations.** Use it to confirm swing ideas and to veto day trades that fight a Sell rating. It is the most expensive analysis per symbol, so do not run it on everything.
 
 ---
+
+**The debate, round by round.** Each new analysis shows the rounds of the debate: the bull's best point, the bear's answer, and at the end what the risk desk said. Analyses made before this change do not have it.
 
 ## 13. Crypto
 

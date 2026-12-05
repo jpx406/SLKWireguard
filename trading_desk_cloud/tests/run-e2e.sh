@@ -16,6 +16,7 @@ run "e2e: order engine, risk gate, exits, API (tests/e2e)" python3 -m unittest d
 if [ $BROWSER = 1 ]; then
   mkdir -p "$TD_TEST_DIR/shots"
   python3 tests/e2e/reset.py && run "browser: Invest, desk limits, Quant pairs (tests/browser/screens.cjs)" node tests/browser/screens.cjs "$TD_TEST_DIR/shots"
+  python3 tests/e2e/reset.py && run "browser: swing mode menu and switch (tests/browser/swing.cjs)" node tests/browser/swing.cjs "$TD_TEST_DIR/shots"
   python3 tests/e2e/reset.py && run "browser: every screen at three sizes (tests/browser/smoke.cjs)" node tests/browser/smoke.cjs "$TD_TEST_DIR/shots"
 fi
 echo; echo -e "=== summary$summary"

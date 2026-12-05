@@ -1,11 +1,14 @@
 // Paper trading: simulated accounts per user, bracket orders (entry + stop-loss + take-profit),
 // and an engine that fills them against 1-minute bars. No real broker is involved anywhere.
+import { deepDecision } from "./deepmap";
+import { deepGate } from "./deepscore";
 import { candles, isCrypto, latestPrice } from "./market";
 import { activeRules, ruleBlocks } from "./strategy";
 import { kellyRead, marketRegime, riskLog, type RegimeRead } from "./risk";
 import { clockNow, nyNow, isTradingDay, inSession, marketPhase, orderDay, sessionTimes, nextTradingDate } from "./briefs";
 import { applyExit, dailyAtr, edgeStatus, exitPolicy, type ExitPolicy, type Horizon } from "./exits";
 import { scoreGate } from "./learn";
+import { isSwing } from "./deskcfg";
 import { deskConfig, entryTypeOf, sourceOf, SOURCE_LABEL, type DeskConfig, type EntryType } from "./deskcfg";
 import { queueAlert, fillAlert, exitAlert, haltAlert, guardAlert } from "./alerts"; // outbox only: both never throw and need no env
 import { queueMirror } from "./broker";
@@ -207,7 +210,9 @@ export async function placeOrder(db: D1Database, user: string, inp: OrderInput):
   const need = qty * ref + acct.s.commission + cfg.commission_per_share * qty;
   if (need > acct.cash + 1e-6) return { error: `Not enough paper cash: need $${r2(need)}, have $${r2(acct.cash)}.` };
 
-  const exitMode: ExitMode = inp.exit_mode === "eod" || inp.exit_mode === "hold" ? inp.exit_mode : acct.s.auto_flat ? "eod" : "hold";
+  // In swing mode a new trade is held until its stop, target or time limit unless the order says otherwise; with day
+  // trading on, the account's own default applies (flat before the close, or hold).
+  const exitMode: ExitMode = inp.exit_mode === "eod" || inp.exit_mode === "hold" ? inp.exit_mode : isSwing(cfg) ? "hold" : acct.s.auto_flat ? "eod" : "hold";
   const t = nowS(), ny = nyNow();
   // Orders work in pre-market, regular and after-hours sessions. Placed while the market is closed,
   // they belong to the next session (a market order then fills at its first trade).
@@ -337,6 +342,9 @@ export async function entryLimits(db: D1Database, user: string, symbol: string, 
     const ny = nyNow(), t = nowS(), crypto = isCrypto(symbol), a = await getAccount(db, user);
     if (cfg.sources_off.includes(src)) return block(`${SOURCE_LABEL[src] || src} is switched off`);
     if (crypto && !cfg.crypto_autotrade) return block("crypto auto-trading is off until a positive sample exists");
+    // Swing mode: the desk does not day trade. Only entries that are held (swing plans, copy desk, Deep Analysis, strategies) pass.
+    if (isSwing(cfg) && src === "chart_signal") return block("swing mode: candle-signal day trades are off");
+    if (isSwing(cfg) && !hold && !crypto) return block("swing mode: day trades are off (only swing plans are traded automatically)");
     if (a.s.kill_switch) return block(`kill switch on (${a.s.kill_reason || "manual"})`);
     if (!crypto && marketPhase(ny) === "closed" && !hold) return block("market closed: no day-trade entries");
     if (!crypto && !hold && isTradingDay(ny) && ny.minutes >= sessionTimes(ny.date).close - 15) return block("too close to the end-of-day flatten for a day trade");
@@ -541,19 +549,34 @@ export async function riskGate(db: D1Database, user: string, symbol: string): Pr
 }
 
 // --------------------------------------------------------------------------------------- auto-trading
-type Pick = { symbol?: string; bias?: string; score?: number; entry?: number; stop?: number; targets?: number[]; size_shares?: number; setup?: string; horizon?: string; entry_type?: string; sources?: { type?: string }[] };
+type Pick = { size_mult?: number; symbol?: string; bias?: string; score?: number; entry?: number; stop?: number; targets?: number[]; size_shares?: number; setup?: string; horizon?: string; entry_type?: string; sources?: { type?: string }[] };
 /** Insider, fund (13F) and politician buying is a weeks-long edge: such plans are swing trades whatever the scan called them. */
 export const isCopyPick = (slot: string, p: { sources?: { type?: string }[] | null }) => slot === "winners" || (Array.isArray(p.sources) && p.sources.some((x) => /insider|fund|13f|congress|politic|senat/i.test(String(x?.type || ""))));
 
 /** Place paper orders from finished briefs for every account with auto-trade on (once per brief). */
-export async function autoTradeNewBriefs(db: D1Database) {
+export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boolean } = {}) {
   await ensurePaper(db);
   const ny = nyNow();
-  let briefs: { id: string; data: string | null; label: string; slot: string }[] = [];
+  let briefs: { id: string; data: string | null; label: string; slot: string; finished_at: string | null }[] = [];
   try {
-    briefs = (await db.prepare("SELECT id, data, label, slot FROM briefs WHERE status = 'done' AND auto_done IS NULL AND day = ?").bind(ny.date).all<{ id: string; data: string | null; label: string; slot: string }>()).results;
+    briefs = (await db.prepare("SELECT id, data, label, slot, finished_at FROM briefs WHERE status = 'done' AND auto_done IS NULL AND day = ?").bind(ny.date).all<{ id: string; data: string | null; label: string; slot: string; finished_at: string | null }>()).results;
   } catch { return; }
   if (!briefs.length) return;
+  // The debate gate: a swing plan is traded only after a fresh Deep Analysis agrees. A brief whose analyses are still
+  // running waits (up to two hours); the swing scan runs after the close, so nothing is lost by waiting.
+  const gateOn = (await deskConfig(db)).swing_requires_deep && !!opts.deepReady, verdicts = new Map<string, DeepVerdict>();
+  if (gateOn) {
+    const ready: typeof briefs = [];
+    for (const b of briefs) {
+      let syms: string[] = []; try { syms = ((JSON.parse(b.data || "{}")?.picks ?? []) as Pick[]).filter((p) => p.horizon === "swing" || isCopyPick(b.slot, p)).map((p) => String(p.symbol || "").toUpperCase()).filter(Boolean); } catch { syms = []; }
+      const ageMin = b.finished_at ? (Date.now() - Date.parse(b.finished_at.replace(" ", "T") + "Z")) / 60000 : 999;
+      let waiting = syms.length > 0 && ageMin < 6; // give the desk a few minutes to start the analyses
+      for (const sym of syms) { const v = await deepVerdict(db, sym); verdicts.set(sym, v); if (v.state === "running") waiting = true; }
+      if (waiting && ageMin < 120) continue;
+      ready.push(b);
+    }
+    briefs = ready; if (!briefs.length) return;
+  }
   for (const b of briefs) await db.prepare("UPDATE briefs SET auto_done = 1 WHERE id = ?").bind(b.id).run();
   if (!isTradingDay(ny)) return;
   // Day-trade briefs are too late to act on in the last 30 minutes; swing setups (held for days) are not.
@@ -568,6 +591,8 @@ export async function autoTradeNewBriefs(db: D1Database) {
     try { const d = JSON.parse(b.data || "{}"); picks = (d?.picks ?? []) as Pick[]; regime = typeof d?.market?.regime === "string" ? d.market.regime.toLowerCase() : null; } catch { continue; }
     picks = picks.map((p) => (isCopyPick(b.slot, p) ? { ...p, horizon: "swing" } : p));
     if (lateForDay) picks = picks.filter((p) => p.horizon === "swing");
+    // Swing mode: day-trade plans are still scored by the replay, but they are not traded.
+    if (isSwing(await deskConfig(db))) picks = picks.filter((p) => p.horizon === "swing");
     // The active strategy version (Performance › self-improving loop) filters what auto-trade may take.
     if (active) picks = picks.filter((p) => !ruleBlocks(active.rules, { score: num(p.score), setup: p.setup ?? null, slot: b.slot, symbol: p.symbol ?? null, regime, created_at: nowS(),
       sources: Array.isArray((p as Pick & { sources?: { type?: string }[] }).sources) ? ((p as Pick & { sources?: { type?: string }[] }).sources || []).map((x) => String(x.type || "")) : null }));
@@ -575,6 +600,17 @@ export async function autoTradeNewBriefs(db: D1Database) {
     const paused = edge ? (["day", "swing"] as Horizon[]).filter((h) => edge[h].paused && picks.some((p) => hz(p) === h)) : [];
     if (paused.length) { for (const a of accounts) for (const h of paused) await riskLog(db, a.user, "*", "edge-guard", edge![h].text); for (const h of paused) await queueAlert(db, guardAlert(h, edge![h].text, ny.date)); picks = picks.filter((p) => !paused.includes(hz(p))); }
     if (pol.swing_long_only) picks = picks.filter((p) => !(hz(p) === "swing" && /short/i.test(p.bias || "") && !isCrypto(String(p.symbol || ""))));
+    if (gateOn) {
+      const kept: Pick[] = [];
+      for (const p of picks) {
+        if (hz(p) !== "swing" || isCrypto(String(p.symbol || ""))) { kept.push(p); continue; }
+        const sym = String(p.symbol || "").toUpperCase(), v = verdicts.get(sym) ?? (await deepVerdict(db, sym)), long = !/short/i.test(p.bias || "");
+        if (v.state === "done" && v.action === (long ? "long" : "short") && v.mult > 0) { kept.push({ ...p, size_mult: v.mult, setup: `${p.setup ?? ""} · Deep Analysis agrees (${v.rating}${v.mult < 1 ? `, ${Math.round(v.mult * 100)}% size` : ""})` }); continue; }
+        const why = v.state === "none" ? `no Deep Analysis for ${sym} (it runs on the best-scored picks of each scan)` : v.state === "running" ? `the Deep Analysis for ${sym} did not finish in time` : `Deep Analysis does not agree on ${sym}: ${v.why}`;
+        for (const a of accounts) await riskLog(db, a.user, sym, "debate-gate", `swing plan not traded: ${why}`);
+      }
+      picks = kept;
+    }
     if (!picks.length) continue;
     for (const a of accounts) {
       // Each account's own triggers: which scans, which time window (swing picks ignore the intraday window).
@@ -643,7 +679,7 @@ async function autoTradeAccount(db: D1Database, a: Account & { s: PaperSettings 
     let qty = s.sizing === "rec" ? num(p.size_shares) ?? 0 : s.sizing === "fixed" ? s.fixed_usd / entry : perShareRisk > 0 ? (eq * riskPct / 100) / perShareRisk : 0;
     // A recommended size assumed the recommended stop: when the stop was widened, the size shrinks in proportion.
     if (s.sizing === "rec" && adj.widened) qty *= Math.abs(ref - planStop) / adj.risk;
-    qty = Math.min(qty, (eq * Math.min(s.max_position_pct, cfg.max_notional_pct) / 100) / entry) * gate.size_mult;
+    qty = Math.min(qty, (eq * Math.min(s.max_position_pct, cfg.max_notional_pct) / 100) / entry) * gate.size_mult * (p.size_mult && p.size_mult > 0 ? Math.min(1, p.size_mult) : 1);
     // Stocks trade in whole shares; crypto in fractions (a whole coin would be far more than the risk allows).
     qty = isCrypto(symbol) ? Math.floor(qty * 1e6) / 1e6 : Math.floor(qty);
     if (isCrypto(symbol) ? qty * entry < 10 : qty < 1) continue;
@@ -731,4 +767,17 @@ export async function summary(db: D1Database, user: string) {
     settings: a.s, positions, orders, trades, daily, curve, ny_date: ny.date,
     session: { phase: marketPhase(ny), ...sessionTimes(ny.date), next_day: orderDay(ny) },
   };
+}
+
+type DeepVerdict = { state: "none" | "running" | "done"; action: "long" | "short" | "none"; mult: number; rating: string | null; why: string };
+/** What the latest Deep Analysis (last 5 days) says about a symbol, through the rating mapper and the scorecard weight. */
+async function deepVerdict(db: D1Database, symbol: string): Promise<DeepVerdict> {
+  try {
+    const d = await db.prepare("SELECT status, rating, data FROM deep_runs WHERE symbol = ? AND day >= date('now', '-5 days') ORDER BY created_at DESC LIMIT 1").bind(symbol).first<{ status: string; rating: string | null; data: string | null }>();
+    if (!d) return { state: "none", action: "none", mult: 0, rating: null, why: "" };
+    if (d.status === "starting" || d.status === "running") return { state: "running", action: "none", mult: 0, rating: null, why: "" };
+    const x = JSON.parse(d.data || "{}") as Record<string, unknown>, dec = deepDecision({ rating: d.rating, trader_action: String(x.trader_action || ""), text: `${x.summary || ""} ${x.position_note || ""}` });
+    const g = await deepGate(db);
+    return { state: "done", action: dec.action, mult: Math.round(dec.size_mult * g.mult * 1000) / 1000, rating: d.rating, why: dec.action === "none" ? dec.why : g.mult <= 0 ? g.text : dec.why };
+  } catch { return { state: "none", action: "none", mult: 0, rating: null, why: "" }; }
 }

@@ -86,7 +86,7 @@ function openTicket(pre = {}) {
   f.side.value = pre.side || "long"; f.type.value = pre.type === "stop" ? "limit" : pre.type || "market";
   f.price.value = pre.price ?? ""; f.stop.value = pre.stop ?? ""; f.target.value = pre.target ?? ""; f.note.value = pre.note || "";
   f.sizeBy.value = pre.qty ? "qty" : "risk"; f.size.value = pre.qty ?? (state.paper?.settings?.risk_pct ?? 1);
-  f.exit_mode.value = pre.exit_mode || (state.paper?.settings?.auto_flat === false ? "hold" : "eod");
+  f.exit_mode.value = pre.exit_mode || (state.desk?.data?.mode !== "full" || state.paper?.settings?.auto_flat === false ? "hold" : "eod"); // a swing desk holds by default
   syncTicket(); refreshTicketPrice(); $("#ticketDlg").showModal();
 }
 async function refreshTicketPrice() {

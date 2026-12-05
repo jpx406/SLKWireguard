@@ -219,12 +219,16 @@ AUTO = {"auto_trade": True, "auto_min_score": 70, "auto_max_positions": 5, "auto
 CASH = 100000
 
 
-def clean(settings=None, cash=CASH):
+def clean(settings=None, cash=CASH, mode="full"):
     """A fresh desk: empty paper account with auto-trade on, default desk limits and exit policy, no briefs, no logs."""
     s, _ = api("POST", "/paper/reset", {"starting_cash": cash})
     assert s == 200, "reset failed"
     s, _ = api("PUT", "/config", {"reset": True})
     assert s == 200, "config reset failed"
+    # The desk's default is swing mode with the Deep Analysis gate. These tests exercise the whole engine (day trades
+    # included), so they run in "day trading and swing" mode unless a test asks for swing (see test_swing_mode.py).
+    s, _ = api("PUT", "/config", {"config": {"desk_mode": mode, "swing_requires_deep": False}})
+    assert s == 200, "could not set the desk mode"
     api("PUT", "/exits", {"reset": True})
     s, body = api("PUT", "/paper/settings", {"settings": {**AUTO, **(settings or {})}})
     assert s == 200 and body["auto_trade"] is (settings or {}).get("auto_trade", True), body

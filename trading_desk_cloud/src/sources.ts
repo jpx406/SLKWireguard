@@ -4,7 +4,8 @@
 //    its lower bound. This is the table the per-source kill switches sit next to.
 //  · tradeLog: every closed trade with its source, plan, R and exit reason (the journal's automatic half).
 import { getSetting, getSettings, setSetting } from "./db";
-import { DEFAULT_DESK, DESK_BOUNDS, SOURCES, SOURCE_LABEL, deskConfig, sourceOf } from "./deskcfg";
+import { DEFAULT_DESK, DESK_BOUNDS, SOURCES, SOURCE_LABEL, DAY_SCREENS, INTRADAY_SLOTS, deskConfig, sourceOf } from "./deskcfg";
+import { exitPolicy } from "./exits";
 import { getAccount, ensurePaper } from "./paper";
 import { PRESETS, type Preset } from "./master";
 import { scoreGate } from "./learn";
@@ -21,7 +22,8 @@ export async function configView(db: D1Database, user: string) {
   };
   return { config: cfg, defaults: DEFAULT_DESK, bounds: DESK_BOUNDS, sources: SOURCES.map((id) => ({ id, label: SOURCE_LABEL[id], off: cfg.sources_off.includes(id) })), effective: eff,
     // The one sentence every page shows.
-    summary: `Automatic trading: ${useScore ? `scan picks scoring ${eff.min_score}+` : "scan picks on the allow-list (the score is set aside: it has not separated winners from losers)"} and Auto Trader verdicts ${eff.verdict_min}+ (${eff.preset}); at most ${eff.max_trades_per_day} entries a day, ${eff.max_concurrent} open at once, ${cfg.max_entries_per_symbol_per_day} per symbol; ${eff.risk_pct}% of equity at risk per trade; new entries stop at -${cfg.daily_loss_halt_pct}% on the day or -${cfg.weekly_loss_halt_pct}% on the week. Deep Analysis runs on picks scoring ${eff.deep_min_score}+.` };
+    mode: cfg.desk_mode, day_screens: DAY_SCREENS, intraday_slots: INTRADAY_SLOTS,
+    summary: cfg.desk_mode !== "full" ? `Swing mode: the desk trades swing plans only (held up to ${(await exitPolicy(db)).swing_hold_days} sessions, stop ${(await exitPolicy(db)).swing_stop_atr} × daily ATR); day trades, candle signals and the intraday routines are off.${cfg.swing_requires_deep ? " A plan is traded only after a fresh Deep Analysis agrees." : ""} At most ${eff.max_trades_per_day} entries a day, ${eff.max_concurrent} open at once; ${eff.risk_pct}% of equity at risk per trade; new entries stop at -${cfg.daily_loss_halt_pct}% on the day or -${cfg.weekly_loss_halt_pct}% on the week.` : `Automatic trading: ${useScore ? `scan picks scoring ${eff.min_score}+` : "scan picks on the allow-list (the score is set aside: it has not separated winners from losers)"} and Auto Trader verdicts ${eff.verdict_min}+ (${eff.preset}); at most ${eff.max_trades_per_day} entries a day, ${eff.max_concurrent} open at once, ${cfg.max_entries_per_symbol_per_day} per symbol; ${eff.risk_pct}% of equity at risk per trade; new entries stop at -${cfg.daily_loss_halt_pct}% on the day or -${cfg.weekly_loss_halt_pct}% on the week. Deep Analysis runs on picks scoring ${eff.deep_min_score}+.` };
 }
 
 export type Row = { id: string; symbol: string; side: string; qty: number; entry: number; stop: number | null; exit: number | null; pnl: number | null; source: string; note: string | null; exit_reason: string | null;

@@ -1,10 +1,11 @@
 // Autopilot: scheduled market briefs. A Cloudflare cron fires every 15 minutes on weekdays;
 // when New York time reaches an enabled slot, a Claude session runs that slot's routine with
 // the trader-* skills. Results are collected on later ticks (or when the UI asks) and stored in D1.
+import { deskConfig, INTRADAY_SLOTS } from "./deskcfg";
 import type { Env } from "./env";
 import { client, configContext, createSession } from "./agent";
 import { capBlocks, isEngine, recordSpend } from "./cost";
-import { getSetting, getSettings } from "./db";
+import { getSetting, getSettings, setSetting } from "./db";
 import { autoTradeNewBriefs, runEngine } from "./paper";
 import { DEFAULT_FILTERS, enforceFilters, filtersPrompt, sanitizeFilters, type ScanFilters } from "./filters";
 import { deepAfterBriefs, finalizeDeep } from "./deep";
@@ -329,7 +330,7 @@ export async function runSchedule(env: Env, now = clockNow()) {
   // and the weekly model retrain do not, and must not stop silently because an agent id is missing from the config.
   const agent = !!(env.AGENT_ID && env.ENVIRONMENT_ID && env.ANTHROPIC_API_KEY);
   if (agent) await finalizeBriefs(env);
-  try { await autoTradeNewBriefs(env.DB); } catch (e) { console.error("auto-trade", e); }
+  try { await autoTradeNewBriefs(env.DB, { deepReady: agent && !!env.VAULT_ID }); } catch (e) { console.error("auto-trade", e); }
   if (agent) { try { await finalizeDeep(env); await deepAfterBriefs(env); } catch (e) { console.error("deep analysis", e); } }
   try { if (agent) await finalizeKronos(env); if (nyNow(now).minutes % 15 === 0) await evaluateForecasts(env.DB); } catch (e) { console.error("kronos", e); }
   if (agent) { try { await finalizeStrategy(env); } catch (e) { console.error("strategy", e); } }
@@ -343,8 +344,14 @@ export async function runSchedule(env: Env, now = clockNow()) {
   const ny = nyNow(now);
   const ap = await getAutopilot(env.DB);
   if (!ap.enabled) return;
+  const cfg = await deskConfig(env.DB), swing = cfg.desk_mode !== "full";
+  // The first time the desk runs in swing mode, the after-close swing scan is switched on (once; you can switch it off).
+  if (swing && !(await getSetting<boolean>(env.DB, "swing_mode_applied", false))) {
+    await setSetting(env.DB, "autopilot", { enabled: ap.enabled, slots: { ...ap.slots, swing: true } }); await setSetting(env.DB, "swing_mode_applied", true); ap.slots.swing = true;
+  }
   for (const slot of SLOTS) {
     if (!ap.slots?.[slot.id]) continue;
+    if (swing && INTRADAY_SLOTS.includes(slot.id)) continue; // day-trading routines do not run in swing mode
     if (slot.id !== "cryptoscan" && !isTradingDay(ny)) continue; // crypto trades at weekends; everything else waits for a trading day
     const start = toMin(slot.et);
     if (ny.minutes < start || ny.minutes >= start + 30) continue; // 30-min window tolerates a missed tick

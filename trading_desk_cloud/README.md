@@ -15,6 +15,32 @@ This is the same day-trading app as `../trading_desk`, but it runs entirely on C
 
 **User manual:** `public/manual.md`, shown in the app at `/manual.html` (Help & Skills › *Open the User Manual*): every section, the strategy behind it, recommendations, and a full guideline for using the tools together.
 
+## Swing mode (the default)
+
+The desk starts as a swing desk. Day trading was the complicated part of the app and the part that showed no edge in the tests, so it is switched off unless you ask for it.
+
+In swing mode:
+
+- Only swing plans are traded automatically: long, stop 2 × daily ATR, target at least 3R, held up to 20 sessions. Positions stay open overnight; nothing is closed at the end of the day.
+- Day-trade plans and candle signals are not traded automatically. The reason is written in the risk log.
+- The intraday routines (pre-market, pre-open, open, midday, power hour) do not run. The after-close swing scan is switched on once, the first time the desk runs in swing mode. It costs one Claude scan per trading day.
+- The menu hides the screens that exist for day trading: Monitor, Options Flow, ML Signals, Kronos, Replay and Crypto. The app opens on Invest.
+- Manual orders are held by default (no end-of-day close). You can still place any order by hand.
+
+To get day trading back: Invest (or any screen with the desk line) › **Change** › Mode › "Day trading and swing". The hidden screens return at once, without a reload.
+
+### Deep Analysis must agree (the debate gate)
+
+With "A swing plan is traded only after a fresh Deep Analysis agrees" ticked (the default), a swing plan from a scan is traded automatically only when the latest Deep Analysis of that symbol (last 5 days) agrees: the manager rates it Buy or Overweight and the trader says Buy.
+
+- A scan with swing picks waits for its analyses to finish, up to two hours. The swing scan runs after the close, so nothing is lost.
+- A pick with no analysis, an unfinished one, or one that disagrees is not traded. The reason is in the risk log under "debate-gate".
+- Size is half until the Deep Analysis scorecard has 10 checked ratings, and zero if the scorecard shows the ratings do worse than chance.
+- Deep Analysis runs only on the best-scored picks of a scan (score at or above `deep_min_score`, up to `deep_max_per_brief`), so with the gate on only those picks can be traded.
+- The gate applies only when Deep Analysis is set up (the agent and the vault). Without it, swing plans are traded as before.
+
+Deep Analysis now also writes the debate down round by round (the bull's point, the bear's answer, then the risk desk's view). You see it under "The debate" in each analysis. Older analyses do not have it.
+
 ## What you need
 
 * A Cloudflare account that has `nesrapp.com` added as a zone (it already uses Cloudflare DNS).

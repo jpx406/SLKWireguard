@@ -76,6 +76,11 @@ async function openDeepRun(id, keep = false) {
   const grid = el("div", "bd-grid");
   const bull = section("Bull case"), bear = section("Bear case");
   bull.append(el("p", "small", d.bull_case || "—")); bear.append(el("p", "small", d.bear_case || "—")); grid.append(bull, bear); det.append(grid);
+  // The debate, round by round: each side answering the other's best point, then the risk desk.
+  if (Array.isArray(d.debate) && d.debate.length) { const deb = section(`The debate · ${d.debate.length} round${d.debate.length > 1 ? "s" : ""}`);
+    for (const r0 of d.debate.slice(0, 6)) { const row = el("div", "deb-round"); row.append(el("div", "deb-n dim small", `Round ${r0.round ?? ""}`), Object.assign(el("div", "deb-side bull small"), { textContent: `Bull: ${r0.bull || "—"}` }), Object.assign(el("div", "deb-side bear small"), { textContent: `Bear: ${r0.bear || "—"}` })); deb.append(row); }
+    if (d.risk_view) deb.append(Object.assign(el("div", "deb-risk small"), { textContent: `Risk desk: ${d.risk_view}` }));
+    det.append(deb); }
   const plan = section("Trader's plan");
   const kv = (k, v) => { if (v == null || v === "" || (Array.isArray(v) && !v.length)) return; const x = el("div", "small"); x.append(el("span", "dim", `${k}: `), document.createTextNode(Array.isArray(v) ? v.map((t) => (typeof t === "number" ? fmt(t) : t)).join(" · ") : typeof v === "number" ? fmt(v) : String(v))); plan.append(x); };
   kv("Trader", d.trader_action); kv("Entry", d.entry); kv("Stop", d.stop); kv("Targets", d.targets); kv("Horizon (sessions)", d.horizon_days); kv("Risks", d.risks); kv("Analysts", d.analysts_run);

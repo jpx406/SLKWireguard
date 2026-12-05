@@ -11,6 +11,7 @@
 // smaller to keep the dollars at risk the same), a target no closer than a multiple of that risk, swing trades get
 // a time limit, and the multiples are re-fitted from the desk's own settled plans (calibrateExits), inside fixed
 // bounds, only when the evidence beats sampling error on old AND recent plans.
+import { deskConfig } from "./deskcfg";
 import { candles } from "./market";
 import { wilderAtr } from "./ta";
 import { getSetting, setSetting } from "./db";
@@ -150,8 +151,8 @@ export async function exitsView(db: D1Database) {
 }
 /** Text for the scans: the stop rule the desk will enforce, so the plans are written to it instead of being rewritten. */
 export async function exitPrompt(db: D1Database): Promise<string> {
-  const p = await exitPolicy(db);
-  return `STOP AND TARGET RULES (enforced by the desk's code on every automatic entry; write your plans to them):
+  const p = await exitPolicy(db), swing = (await deskConfig(db)).desk_mode !== "full";
+  return `${swing ? `THE DESK IS IN SWING MODE. It does not day trade. Every plan you write must be "horizon":"swing": built on the DAILY chart (trend, 50- and 200-day averages, support and resistance, bases and pullbacks), meant to be held for days up to ${p.swing_hold_days} sessions, long side preferred, in stocks with average volume over 1M shares. Do not write intraday plans (opening range, VWAP, gap-and-go, scalps): they will not be traded. A good swing plan says why the stock should be higher in two weeks, not in two hours.\n\n` : ""}STOP AND TARGET RULES (enforced by the desk's code on every automatic entry; write your plans to them):
 - Day trade: the stop is at least ${p.day_stop_atr} × the stock's DAILY ATR(14) from the entry, placed beyond the structure (not just beyond the last candle). A stop closer than that is noise: on this desk's measurements such stops were hit more than half the time. Target at least ${p.day_min_rr}R. Give "atr_pct" for every pick.
 - Swing trade: the stop is at least ${p.swing_stop_atr} × the daily ATR from the entry; first target at least ${p.swing_min_rr}R; the trade is closed after ${p.swing_hold_days} sessions if neither is hit.${p.swing_long_only ? " Swing shorts are not auto-traded: prefer long setups in up-trends (price above a rising 50-day average)." : ""}
 - Exits are managed by the desk, not by you: on a day trade it sells half at +1R, moves the stop to the entry and trails the rest; a swing trade keeps its fixed stop and target (scaling out halved swing results in testing). Give the first target at 1R or more and size from the stop distance, never the other way round.

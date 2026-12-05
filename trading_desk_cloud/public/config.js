@@ -13,7 +13,8 @@ function deskSummaryEl() {
   const box = el("div", "desk-line small"); box.setAttribute("role", "note");
   const paint = (d) => {
     box.textContent = ""; const off = d.sources.filter((s) => s.off);
-    box.append(el("b", null, "Desk limits · "), el("span", null, d.summary));
+    box.append(el("b", null, d.mode === "full" ? "Desk limits · " : "Swing desk · "), el("span", null, d.summary));
+    if (d.mode !== "full") box.append(el("span", "dim", " Day-trading screens (Monitor, Options Flow, ML Signals, Kronos, Replay, Crypto) are hidden."));
     if (off.length) box.append(el("span", "desk-off", ` Switched off: ${off.map((s) => s.label).join(", ")}.`));
     if (state.me?.role === "admin") { const b = el("button", "linklike", "Change"); b.type = "button"; b.onclick = openDeskConfig; box.append(" ", b); }
   };
@@ -43,12 +44,17 @@ async function openDeskConfig() {
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "deskDlg"; dlg.className = "dlg desk-dlg"; dlg.setAttribute("aria-label", "Desk limits and switches"); document.body.append(dlg); }
   dlg.textContent = ""; const c = d.config, f = el("form", "desk-form"); f.method = "dialog";
   f.append(el("h3", null, "Desk limits and switches"), el("p", "dim small", "One set of numbers for every automatic path: scan routines, copy desk, chart autopilot, Deep Analysis and the strategy auto-trader. A halt stops new entries only; open positions keep their stops and targets."));
+  // What kind of desk this is: the first and biggest choice.
+  { const fs = el("fieldset"); fs.append(el("legend", null, "Mode")); const mk = (val, title, text) => { const l = el("label", "check small desk-mode"); const i = el("input"); i.type = "radio"; i.name = "desk_mode"; i.value = val; i.checked = (c.desk_mode || "swing") === val; l.append(i, el("span", null, " "), el("b", null, title), el("span", null, ` ${text}`)); return l; };
+    fs.append(mk("swing", "Swing (recommended).", "Trades are held for days. Only swing plans are traded automatically; candle-signal day trades and the intraday routines are off; new trades are held, not closed at 15:55; the day-trading screens are hidden. The after-close swing scan is switched on."),
+      mk("full", "Day trading and swing.", "Everything is available: intraday routines, candle signals, the monitor, options flow and the other day-trading screens. More moving parts, and on the desk's own measurements the day-trade entries have not shown an edge."));
+    f.append(fs); }
   for (const [title, fields] of DESK_FIELDS) { const fs = el("fieldset"); fs.append(el("legend", null, title)); const grid = el("div", "desk-grid");
     for (const [k, label, step] of fields) { const l = el("label", "field small"); l.append(el("span", null, label)); const i = el("input"); i.type = "number"; i.name = k; i.step = step; i.min = d.bounds[k][0]; i.max = d.bounds[k][1]; i.value = c[k]; i.inputMode = "decimal"; l.append(i); grid.append(l); }
     fs.append(grid); f.append(fs); }
   const sw = el("fieldset"); sw.append(el("legend", null, "Switches (off until their own results earn them back)"));
   const chk = (name, label, val) => { const l = el("label", "check small"); const i = el("input"); i.type = "checkbox"; i.name = name; i.checked = val; l.append(i, el("span", null, ` ${label}`)); return l; };
-  sw.append(chk("kronos_gate", "Kronos may veto chart signals", c.kronos_gate), chk("crypto_autotrade", "Automatic crypto trades", c.crypto_autotrade), chk("exit_scale", "Day trades: sell half at +1R, stop to break-even, trail the rest (off = fixed stop and target)", c.exit_model === "scale"));
+  sw.append(chk("swing_requires_deep", "A swing plan is traded only after a fresh Deep Analysis agrees (manager Buy / Overweight and trader Buy)", c.swing_requires_deep), chk("kronos_gate", "Kronos may veto chart signals", c.kronos_gate), chk("crypto_autotrade", "Automatic crypto trades", c.crypto_autotrade), chk("exit_scale", "Day trades: sell half at +1R, stop to break-even, trail the rest (off = fixed stop and target)", c.exit_model === "scale"));
   const txt = (name, label, val, hint) => { const l = el("label", "field small"); l.append(el("span", null, label)); const i = el("input"); i.type = "text"; i.name = name; i.value = val; i.spellcheck = false; l.append(i, el("span", "dim", hint)); return l; };
   sw.append(txt("candle_grades_allowed", "ML grades the chart autopilot may trade", c.candle_grades_allowed.join(", "), "A, B, C (empty = none)"), txt("candle_patterns_blocked", "Patterns never traded", c.candle_patterns_blocked.join(", "), "pattern ids, comma separated"),
     txt("candle_patterns_research", "Patterns traded without a grade (research bucket)", c.candle_patterns_research.join(", "), "pattern ids"), txt("signal_blackout_ny", "No candle-signal entries (New York time)", c.signal_blackout_ny.join(", "), "HH:MM-HH:MM"));
@@ -80,6 +86,8 @@ async function openDeskConfig() {
   reset.onclick = async () => { try { done(await api("/api/config", { method: "PUT", body: JSON.stringify({ reset: true }) })); } catch (e) { showBanner(e.message); } };
   f.onsubmit = async (ev) => { ev.preventDefault(); const q = (n) => f.querySelector(`[name="${n}"]`), list = (n) => q(n).value.split(",").map((x) => x.trim()).filter(Boolean), cfg = {};
     for (const [, fields] of DESK_FIELDS) for (const [k] of fields) cfg[k] = Number(q(k).value);
+    cfg.desk_mode = f.querySelector('input[name="desk_mode"]:checked')?.value || "swing";
+    cfg.swing_requires_deep = q("swing_requires_deep").checked;
     cfg.kronos_gate = q("kronos_gate").checked; cfg.crypto_autotrade = q("crypto_autotrade").checked; cfg.exit_model = q("exit_scale").checked ? "scale" : "fixed";
     for (const k of ["candle_grades_allowed", "candle_patterns_blocked", "candle_patterns_research", "signal_blackout_ny"]) cfg[k] = k === "candle_grades_allowed" ? list(k).map((x) => x.toUpperCase()) : list(k);
     cfg.sources_off = d.sources.filter((s) => !q(`src_${s.id}`).checked).map((s) => s.id);

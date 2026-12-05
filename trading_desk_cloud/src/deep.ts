@@ -52,6 +52,8 @@ End your answer with ONE fenced \`\`\`json block (nothing after it):
  "summary": "3-4 sentences: the portfolio manager's decision and the reasons that carried it",
  "bull_case": "the bull researcher's strongest points, 2-3 sentences",
  "bear_case": "the bear researcher's strongest points, 2-3 sentences",
+ "debate": [{"round": 1, "bull": "the bull's best point this round, one or two sentences", "bear": "the bear's answer to it and their own best point"}],
+ "risk_view": "what the risk desk said: cut the size, veto, or accept, and why, one or two sentences",
  "trader_action": "Buy | Hold | Sell | Short",
  "position_note": "one sentence in the manager's words: full position, a staged size such as '35-40% of a normal position', or 'stay in cash / avoid entry'",
  "entry": 131.25, "stop": 124.0, "targets": [140.0, 148.0], "horizon_days": 5,
@@ -59,6 +61,7 @@ End your answer with ONE fenced \`\`\`json block (nothing after it):
  "analysts_run": ["market","news","fundamentals","sentiment"],
  "report_path": "/workspace/ta/results/..../complete_report.md"
 }
+"debate" holds every round of the bull-versus-bear debate in order (usually 1 to 3), each side answering the other's best point, taken from the debate itself and not invented.
 Numbers come from the reports (null when the reports give none; never invented).
 trader_action "Sell" means exit or stay out of a long; write "Short" ONLY when the report recommends opening a short position. Finish every sentence: never cut a note off mid-phrase.`;
 

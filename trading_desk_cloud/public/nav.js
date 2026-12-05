@@ -23,7 +23,29 @@ const NAV_ICONS = { home: '<path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/><
   lab: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.800 3h10.400a2 2 0 0 0 1.800-3l-5-9V3"/><path d="M7.500 15h9"/>', review: '<path d="M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 9h8M8 13h5"/>' };
 const navGroupOf = (sec) => NAV_GROUPS.find((g) => g.sections.includes(sec)) || null;
 const navIcon = (id) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${NAV_ICONS[id]}</svg>`;
-const navHas = (sec) => !!document.querySelector(`.pane[data-section="${sec}"]`) && MAIN_SECTIONS.includes(sec);
+// Swing mode hides the screens that exist for day trading (Desk limits, Change brings them back).
+let navHidden = new Set(); try { navHidden = new Set(JSON.parse(localStorage.getItem("navHidden") || "[]")); } catch { navHidden = new Set(); }
+const navHas = (sec) => !!document.querySelector(`.pane[data-section="${sec}"]`) && MAIN_SECTIONS.includes(sec) && !navHidden.has(sec);
+/** Apply the desk mode from GET /api/config: which screens exist, where the app starts. */
+function navApplyMode(d) {
+  const hide = d && d.mode !== "full" ? d.day_screens || [] : [], was = [...navHidden].sort().join(), now = [...hide].sort().join();
+  document.body.dataset.deskMode = d && d.mode === "full" ? "full" : "swing";
+  if (was !== now) { navHidden = new Set(hide); try { localStorage.setItem("navHidden", JSON.stringify(hide)); } catch { /* private mode */ } navRebuildMore(); const strip = document.getElementById("subnav"); if (strip) strip.dataset.group = ""; }
+  for (const b of document.querySelectorAll(".nav-group")) { const g = NAV_GROUPS.find((x) => x.id === b.dataset.group); b.title = `${g.label}: ${g.sections.filter(navHas).map((s) => NAV_LABELS[s]).join(", ")}`; }
+  const cur = state.nav.main; if (navHidden.has(cur)) navigate("invest"); else renderSubnav();
+}
+// The mode comes with the desk config; apply it as soon as it is known and whenever the admin changes it.
+if (typeof loadDeskConfig === "function") loadDeskConfig().then((d) => { navApplyMode(d); navSwingStart(d); }).catch(() => {});
+document.addEventListener("deskconfig", () => { if (state.desk?.data) navApplyMode(state.desk.data); });
+/** Swing mode starts on Invest with daily candles; this runs once per page load and never overrides a screen you already chose. */
+function navSwingStart(d) {
+  if (!d || d.mode === "full") return;
+  if (state.nav.main === "chart" && state.nav.current === "chart" && !sessionStorage.getItem("navStarted")) navigate("invest");
+  try { sessionStorage.setItem("navStarted", "1"); } catch { /* private mode */ }
+  const day = document.querySelector('#rangeBtns button[data-r="1Y"], .range button[data-r="1Y"], button[data-r="1Y"]');
+  if (day && !localStorage.getItem("swingChartSet")) { try { localStorage.setItem("swingChartSet", "1"); } catch { /* private mode */ } day.click(); }
+}
+function navRebuildMore() { for (const b of document.querySelectorAll(".more-item[data-nav-gen]")) b.hidden = navHidden.has(b.dataset.section); }
 let navLast = {}; try { navLast = JSON.parse(localStorage.getItem("navLast") || "{}") || {}; } catch { navLast = {}; }
 
 (function buildNav() {
@@ -43,7 +65,7 @@ let navLast = {}; try { navLast = JSON.parse(localStorage.getItem("navLast") || 
   if (more) { for (const it of more.querySelectorAll(".more-item[data-section]")) if (navGroupOf(it.dataset.section)) it.classList.add("nav-legacy");
     const box = document.createDocumentFragment();
     for (const g of NAV_GROUPS) { const h = document.createElement("div"); h.className = "more-head"; h.textContent = g.label; box.append(h);
-      for (const s of g.sections.filter(navHas)) { const b = document.createElement("button"); b.type = "button"; b.className = "more-item"; b.dataset.section = s; b.innerHTML = `${navIcon(g.id)}<span>${NAV_LABELS[s]}</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>`; box.append(b); } }
+      for (const s of g.sections.filter((x) => !!document.querySelector(`.pane[data-section="${x}"]`) && MAIN_SECTIONS.includes(x))) { const b = document.createElement("button"); b.type = "button"; b.className = "more-item"; b.dataset.section = s; b.dataset.navGen = "1"; b.hidden = navHidden.has(s); b.innerHTML = `${navIcon(g.id)}<span>${NAV_LABELS[s]}</span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>`; box.append(b); } }
     const h = document.createElement("div"); h.className = "more-head"; h.textContent = "Tools"; box.append(h); more.prepend(box); }
   const tabs = [...document.querySelectorAll(".tabbar button[data-section]")];
   const set = (btn, sec, group) => { if (!btn) return; btn.dataset.section = sec; btn.dataset.group = group; const sp = btn.querySelector("span"); if (sp) sp.textContent = NAV_GROUPS.find((g) => g.id === group).label; const ic = btn.querySelector("svg"); if (ic) ic.outerHTML = navIcon(group); };

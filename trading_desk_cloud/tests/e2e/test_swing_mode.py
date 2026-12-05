@@ -1,0 +1,52 @@
+"""Swing mode, end to end: the desk's default. Only swing plans are traded automatically, and a new trade is held.
+
+The Deep Analysis gate needs the Claude agent, which the local test server does not have, so it is switched off here;
+its decision rule is unit-tested (tests/unit/deepmap.test.mjs).
+"""
+import unittest
+from lib import *
+
+
+class SwingMode(DeskTest):
+    def setUp(self):
+        clean(mode="swing")
+
+    def test_swing_is_the_default_mode_with_the_debate_gate(self):
+        s, _ = api("PUT", "/config", {"reset": True})
+        c = get("/config")
+        self.assertEqual((c["config"]["desk_mode"], c["config"]["swing_requires_deep"], c["mode"]), ("swing", True, "swing"))
+        self.assertIn("Swing mode", c["summary"])
+        self.assertEqual(sorted(c["day_screens"]), ["crypto", "flow", "kronos", "ml", "monitor", "replay"])
+        self.assertEqual(sorted(c["intraday_slots"]), ["midday", "open", "power", "premarket", "preopen"])
+
+    def test_a_day_trade_plan_is_not_traded_but_a_swing_plan_is(self):
+        market("SW1", 100); market("SW2", 100)
+        run_brief([pick("SW1", 100.5, 99.0, 104, setup="Pullback to VWAP", horizon="day"),
+                   pick("SW2", 100.5, 97.0, 112, setup="Pullback to the rising 20-day average", horizon="swing")], slot="swing")
+        self.assertEqual(orders("SW1"), [], "a day-trade plan must not be traded in swing mode")
+        o = orders("SW2")
+        self.assertEqual(len(o), 1, self.reasons())
+        self.assertEqual((o[0]["exit_mode"], o[0]["source"]), ("hold", "auto"))
+        # a swing stop is at least 2 x daily ATR (4.00) from where the trade starts, the target at least 3R
+        p = positions("SW2")[0]
+        self.assertLessEqual(p["stop"], p["entry"] - 2 * 4.0 + 0.01)
+        self.assertGreaterEqual(p["target"], p["entry"] + 3 * (p["entry"] - p["stop"]) - 0.02)
+
+    def test_a_manual_order_is_held_by_default(self):
+        market("SW3", 100)
+        s, r = api("POST", "/paper/orders", {"symbol": "SW3", "side": "long", "type": "market", "qty": 3, "stop": 95, "target": 110})
+        self.assertEqual(s, 200, r)
+        self.assertEqual(positions("SW3")[0]["exit_mode"], "hold", "in swing mode a new trade is not flattened at the close")
+        s, r = api("POST", "/paper/orders", {"symbol": "SW3", "side": "long", "type": "market", "qty": 1, "stop": 95, "exit_mode": "eod"})
+        self.assertEqual(s, 200, r)  # an explicit choice is still honoured
+
+    def test_day_trading_mode_brings_day_plans_back(self):
+        config(desk_mode="full")
+        market("SW4", 100)
+        run_brief([pick("SW4", 100.5, 99.0, 104, setup="Pullback to VWAP", horizon="day")])
+        self.assertEqual(len(orders("SW4")), 1, self.reasons())
+        self.assertEqual(orders("SW4")[0]["exit_mode"], "eod")
+
+
+if __name__ == "__main__":
+    unittest.main()
