@@ -418,6 +418,14 @@ Active rules are enforced, not only suggested: every scan prompt starts with the
 
 **Why this design.** The reviewed tools (backtrader, backtesting.py, vectorbt, NautilusTrader) are strategy backtesters for code you write; the desk's "strategy" is a set of agent recommendations, so the right test is a point-in-time replay of exactly what was recommended, which is what the outcome engine does. Walk-forward testing with an out-of-sample part, conservative fills, minimum sample sizes and confidence bounds are the standard defenses against the backtest-looks-great-live-fails problem; purged cross-validation is not needed because nothing is fitted on the data beyond simple group averages.
 
+## Navigation groups and the shared scoring engine
+
+**Navigation** (`public/nav.js`, `public/nav.css`). The sidebar shows six groups (Home, Ideas, Trade, Charts, Lab, Review); a tab strip at the top of the content lists the screens of the current group. Section ids are unchanged, so `navigate("paper")` and every existing link still work; the old one-button-per-screen items stay in the DOM but are hidden. The phone tab bar points at groups and the More list is grouped the same way.
+
+**Scoring** (`src/score.ts`). `buildFactors` turns every input into a factor (for / against / neutral, with a weight of counted, small or not counted) and `decide` combines them: Buy needs a score of 68+ and two counted factors in favour. `src/master.ts` (Auto Trader verdict) and `src/invest.ts` (Invest) both call it; the old separate verdict formula is gone. It is side-aware, so a short day-trade plan is scored by the same rule with the trend, analysts and forecast inverted, and Deep Analysis goes through the rating mapper (a "Sell" no longer adds points to a short).
+
+**Shared pieces.** `public/ui.js` holds the screen helpers every page uses (sections, stat tiles, tables, SVG). `src/ta.ts` holds the one Wilder ATR used by the exit engine and the chart autopilot.
+
 ## Audit of 18 November 2026: what changed
 
 An audit of 251 closed paper trades and 257 replayed plans found that only the manual trades made money; every automatic path lost, for structural reasons. The fixes, by the audit's own numbering:

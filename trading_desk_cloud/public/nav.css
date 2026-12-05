@@ -1,0 +1,18 @@
+/* Grouped navigation: six groups in the sidebar, a tab strip per group at the top of the content. */
+.nav-item.nav-legacy, .more-item.nav-legacy { display: none !important; }
+.subnav { display: flex; align-items: center; gap: 4px; flex: none; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; min-width: 0; }
+.subnav[hidden] { display: none; }
+.subnav::-webkit-scrollbar { display: none; }
+.subnav-group { font-weight: 700; margin-right: 8px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; font-size: 0.77rem; white-space: nowrap; }
+.subnav button { font: inherit; background: transparent; border: 1px solid transparent; border-radius: 999px; padding: 5px 12px; min-height: 32px; cursor: pointer; color: var(--text); white-space: nowrap; }
+.subnav button:hover { background: var(--panel-2); }
+.subnav button.on { background: var(--accent, #2563eb); color: #fff; font-weight: 600; }
+.subnav button:focus-visible { outline: 2px solid var(--accent, #2563eb); outline-offset: 2px; }
+.more-head { font-size: 0.77rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); padding: 12px 4px 4px; }
+/* Phone polish: a checkbox is easier to hit, and tiny text links get a taller tap area. */
+@media (max-width: 700px) {
+  input[type="checkbox"]:not([role="switch"]) { width: 20px; height: 20px; }
+  label.check { min-height: 32px; display: inline-flex; align-items: center; gap: 8px; }
+  .subnav { padding: 6px 8px; } .subnav-group { display: none; } .subnav button { min-height: 36px; }
+  a.small, .dim a, .tiny a { display: inline-block; padding: 4px 0; min-height: 24px; }
+}

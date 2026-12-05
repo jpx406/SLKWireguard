@@ -34,6 +34,9 @@ const DESK_FIELDS = [
     ["stop_slippage_pct", "A stop fills this % worse than its price", "0.01"], ["commission_per_share", "Commission per share ($)", "0.001"], ["max_bar_age_min", "No instant fill when the last trade is older than (minutes)", "1"]]],
   ["Copy desk (insider / fund plans are swing trades)", [["copy_stop_atr", "Stop (× daily ATR)", "0.25"], ["copy_min_rr", "Target (× the risk)", "0.5"], ["copy_hold_days", "Close after (sessions)", "1"]]],
 ];
+// The alert kinds of src/deskcfg.ts (ALERT_EVENTS), in the words the dialog uses.
+const DESK_ALERT_EVENTS = [["halt", "Loss halt or kill switch"], ["fill", "An automatic order filled"], ["exit", "An automatic position closed (with P&L and R)"],
+  ["routine", "A scan routine failed, was skipped, or hit the spend cap"], ["guard", "The edge guard paused a horizon, or a source was switched off"], ["summary", "End-of-day summary"]];
 async function openDeskConfig() {
   let d; try { d = await loadDeskConfig(true); } catch (e) { showBanner(e.message); return; }
   let dlg = document.getElementById("deskDlg");
@@ -51,6 +54,25 @@ async function openDeskConfig() {
     txt("candle_patterns_research", "Patterns traded without a grade (research bucket)", c.candle_patterns_research.join(", "), "pattern ids"), txt("signal_blackout_ny", "No candle-signal entries (New York time)", c.signal_blackout_ny.join(", "), "HH:MM-HH:MM"));
   f.append(sw);
   const src = el("fieldset"); src.append(el("legend", null, "Sources (kill switch per part of the desk)")); for (const s of d.sources) src.append(chk(`src_${s.id}`, s.label, !s.off)); f.append(src);
+  // Alerts out of the app, the optional Alpaca PAPER mirror, and the nightly database clean-up. The status lines load after the dialog opens.
+  const al = el("fieldset"); al.append(el("legend", null, "Alerts (Telegram or a webhook)"));
+  for (const [id, label] of DESK_ALERT_EVENTS) al.append(chk(`alert_${id}`, label, (c.alert_events || []).includes(id)));
+  const alLine = el("p", "dim small", "Checking which channels are set…"), alHow = el("p", "dim small", "Channels are Worker secrets, set once from a terminal: wrangler secret put TELEGRAM_BOT_TOKEN and wrangler secret put TELEGRAM_CHAT_ID for Telegram; wrangler secret put ALERT_WEBHOOK_URL for a webhook. The values are never shown here.");
+  const alTest = el("button", "ghost small", "Send a test alert"), alOut = el("span", "dim small"); alTest.type = "button"; alOut.setAttribute("role", "status");
+  const chText = (r) => Object.entries(r || {}).map(([k, v]) => `${k === "telegram" ? "Telegram" : "Webhook"}: ${v.ok ? "sent" : `failed (${v.error || "unknown"})`}`).join(" · ");
+  alTest.onclick = async () => { alTest.disabled = true; alOut.textContent = " Sending…"; try { const r = await api("/api/alerts/test", { method: "POST" }); alOut.textContent = ` ${chText(r.channels) || r.detail || "Nothing was sent."}`; } catch (e) { alOut.textContent = ` ${e.message}`; } alTest.disabled = false; };
+  const alRow = el("div", "row gap"); alRow.append(alTest, alOut); al.append(alLine, alHow, alRow); f.append(al);
+  const bk = el("fieldset"); bk.append(el("legend", null, "Alpaca paper mirror (off by default)"));
+  const bkLine = el("p", "dim small", "Simulator vs Alpaca paper: loading…");
+  bk.append(chk("broker_mirror", "Also send automatic paper orders to your Alpaca PAPER account to compare fills. Paper account only; the app cannot reach a live account.", !!c.broker_mirror), bkLine); f.append(bk);
+  const hk = el("fieldset"); hk.append(el("legend", null, "Database housekeeping"));
+  const hkLine = el("p", "dim small", "Loading…"), hkRun = el("button", "ghost small", "Clean up now"); hkRun.type = "button";
+  hkRun.onclick = async () => { hkRun.disabled = true; try { hkLine.textContent = (await api("/api/housekeeping/run", { method: "POST" })).summary; } catch (e) { hkLine.textContent = e.message; } hkRun.disabled = false; };
+  hk.append(hkLine, el("p", "dim small", "Every night at 03:00 New York time old log lines and caches are deleted and the long text of old reports is emptied. Trades, orders, plan outcomes, the journal and theses are never deleted."), hkRun); f.append(hk);
+  api("/api/alerts").then((a) => { const on = [a.channels.telegram && "Telegram", a.channels.webhook && "a webhook"].filter(Boolean), last = a.recent && a.recent[0];
+    alLine.textContent = `${on.length ? `Alerts go to ${on.join(" and ")}.` : "No channel is set yet, so nothing is sent."}${last ? ` Last alert ${new Date(last.at * 1000).toLocaleString()}: ${last.title} (${chText(last.channels) || "not sent"}).` : ""}`; }).catch((e) => { alLine.textContent = e.message; });
+  api("/api/broker").then((b) => { bkLine.textContent = b.summary; }).catch((e) => { bkLine.textContent = e.message; });
+  api("/api/housekeeping").then((h) => { hkLine.textContent = h.summary; }).catch((e) => { hkLine.textContent = e.message; });
   const bar = el("div", "row gap"), save = el("button", "primary small", "Save"), reset = el("button", "ghost small", "Back to defaults"), close = el("button", "ghost small", "Cancel"); save.type = "submit"; reset.type = "button"; close.type = "button";
   bar.append(save, reset, close); f.append(bar); dlg.append(f);
   const done = (r) => { state.desk.data = r; state.desk.at = Date.now(); repaintDeskLines(); dlg.close(); document.dispatchEvent(new CustomEvent("deskconfig")); };
@@ -61,6 +83,7 @@ async function openDeskConfig() {
     cfg.kronos_gate = q("kronos_gate").checked; cfg.crypto_autotrade = q("crypto_autotrade").checked; cfg.exit_model = q("exit_scale").checked ? "scale" : "fixed";
     for (const k of ["candle_grades_allowed", "candle_patterns_blocked", "candle_patterns_research", "signal_blackout_ny"]) cfg[k] = k === "candle_grades_allowed" ? list(k).map((x) => x.toUpperCase()) : list(k);
     cfg.sources_off = d.sources.filter((s) => !q(`src_${s.id}`).checked).map((s) => s.id);
+    cfg.alert_events = DESK_ALERT_EVENTS.filter(([id]) => q(`alert_${id}`).checked).map(([id]) => id); cfg.broker_mirror = q("broker_mirror").checked;
     try { done(await api("/api/config", { method: "PUT", body: JSON.stringify({ config: cfg }) })); } catch (e) { showBanner(e.message); } };
   dlg.showModal();
 }

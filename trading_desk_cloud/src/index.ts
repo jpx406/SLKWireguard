@@ -16,6 +16,7 @@ import { customDef, deleteConvert, finalizeConvert, getConvert, listConvert, sta
 import { catalog, rankStrategies, runStrategy, type Bar as SBar } from "./strategies";
 import { TV_DAYS, TV_INTERVALS, finished, listTvAuto, removeTvAuto, setTvAuto } from "./tvauto";
 import { addPromotion, decidePromotion, listPromoted, removePromotion } from "./promote";
+import { researchRoutes } from "./nightly";
 import { normalizePicks } from "./picks";
 import { briefHealth } from "./health";
 import { exposureFor } from "./exposure";
@@ -30,9 +31,13 @@ import { pairDetail, scanPairs } from "./pairs";
 import { calibrateExits, exitsView, sanitizeExit } from "./exits";
 import { QuoteHub, streamRoute } from "./stream";
 import { deskConfig, saveDeskConfig } from "./deskcfg";
+import { alertsView, testAlert } from "./alerts";
+import { housekeep, housekeepingView } from "./housekeeping";
+import { brokerView } from "./broker";
 import { deepScorecard, scoreDeep } from "./deepscore";
 import { investView } from "./invest";
-import { configView, sourceStats, tradeLog } from "./sources";
+import { configView, sourceStats, tradeLog, saveTradeTags } from "./sources";
+import { deskAuto, listSessions, replayArgs, replayDay, replayDays, saveSession } from "./replay";
 import { councilFor } from "./agents";
 import { configContext, createSession, listAgentSkills, runTurn, syncConfigFile, CONFIG_MOUNT } from "./agent";
 import { DEFAULT_FILTERS, EXCHANGES, SECTORS, describeFilters, sanitizeFilters } from "./filters";
@@ -199,6 +204,12 @@ async function api(req: Request, env: Env, url: URL, who: Identity): Promise<Res
     const b = await body<{ config?: unknown; reset?: unknown }>(req); await saveDeskConfig(env.DB, b.config, b.reset === true);
     return json(await configView(env.DB, who.user));
   }
+  // Alerts out of the app (Telegram / webhook), database housekeeping, and the optional Alpaca PAPER mirror.
+  if (path === "/alerts" && m === "GET") return json(await alertsView(env, who.role === "admin"));
+  if (path === "/alerts/test" && m === "POST") { if (who.role !== "admin") return bad("Only the admin sends a test alert.", 403); return json(await testAlert(env, who.user)); }
+  if (path === "/housekeeping" && m === "GET") { if (who.role !== "admin") return bad("Admin only.", 403); return json(await housekeepingView(env.DB)); }
+  if (path === "/housekeeping/run" && m === "POST") { if (who.role !== "admin") return bad("Admin only.", 403); await housekeep(env.DB); return json(await housekeepingView(env.DB)); }
+  if (path === "/broker" && m === "GET") return json(await brokerView(env, who.role === "admin"));
   // Invest: one simple recommendation per symbol from everything the desk knows, with how far each input can be trusted.
   if (path === "/invest" && m === "GET") return json(await investView(env.DB, who.user));
   // Results per part of the desk (the table next to the per-source kill switches) and the automatic trade log.
@@ -212,6 +223,25 @@ async function api(req: Request, env: Env, url: URL, who: Identity): Promise<Res
     if (text) notes[id] = text; else delete notes[id];
     await setSetting(env.DB, `trade_notes:${who.user}`, notes); return json({ ok: true });
   }
+  if (path === "/tradelog/tags" && m === "PUT") {
+    const r = await saveTradeTags(env.DB, who.user, await body<{ id?: unknown; setup?: unknown; mistake?: unknown }>(req));
+    return "error" in r ? bad(r.error, r.status ?? 400) : json(r);
+  }
+  // Replay: one past day bar by bar, for practice. Reads market data only; never touches the paper account.
+  if (path === "/replay/days" && m === "GET") {
+    const a = replayArgs(url.searchParams.get("symbol"), url.searchParams.get("interval")); if ("error" in a) return bad(a.error);
+    try { return json(await replayDays(a.symbol, a.interval)); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+  }
+  if (path === "/replay/day" && m === "GET") {
+    const a = replayArgs(url.searchParams.get("symbol"), url.searchParams.get("interval"), url.searchParams.get("day"), true); if ("error" in a) return bad(a.error);
+    try { const r = await replayDay(a.symbol, a.interval, a.day!); return "error" in r ? bad(r.error!, 404) : json(r); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+  }
+  if (path === "/replay/auto" && m === "POST") {
+    const b = await body<{ symbol?: unknown; interval?: unknown; day?: unknown }>(req), a = replayArgs(b.symbol, b.interval, b.day, true); if ("error" in a) return bad(a.error);
+    try { const r = await deskAuto(env.DB, a.symbol, a.interval, a.day!); return "error" in r ? bad(r.error!, 404) : json(r); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+  }
+  if (path === "/replay/sessions" && m === "GET") return json(await listSessions(env.DB, who.user));
+  if (path === "/replay/session" && m === "POST") { const r = await saveSession(env.DB, who.user, await body<unknown>(req)); return "error" in r ? bad(r.error) : json(r); }
   // Live price stream (websocket) for signed-in users; a plain GET says whether it is available.
   if (path === "/stream" && m === "GET") return streamRoute(req, env, marketInfo().active);
   // Exit engine: the stop / target policy in force, what was learned from the desk's own plans, and the edge guard.
@@ -364,6 +394,8 @@ async function api(req: Request, env: Env, url: URL, who: Identity): Promise<Res
     const r = await decidePromotion(env.DB, prm[1], prm[2] as "approve" | "reject", who.user);
     return r.error ? bad(r.error) : json({ ...r, ...(await listPromoted(env.DB)) });
   }
+  // Walk-forward test, portfolio test and the nightly re-check of approved strategies (all in nightly.ts; paper only).
+  { const rr = await researchRoutes(env, who, req, url, path, m); if (rr) return rr; }
   if (path === "/tvauto" && m === "GET") return json(await listTvAuto(env.DB, who.user));
   if (path === "/tvauto" && m === "PUT") { const err = await setTvAuto(env.DB, who.user, await body<Record<string, unknown>>(req)); return err ? bad(err) : json(await listTvAuto(env.DB, who.user)); }
   const tva = path.match(/^\/tvauto\/([A-Za-z0-9.\-^=]{1,15})$/);

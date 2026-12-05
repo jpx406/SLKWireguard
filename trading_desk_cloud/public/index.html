@@ -20,7 +20,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/nav.css">
 <link rel="stylesheet" href="/invest.css">
+<link rel="stylesheet" href="/replay.css">
 <script src="/vendor/lightweight-charts.standalone.production.js"></script>
 <script src="/vendor/marked.min.js"></script>
 <script src="/vendor/purify.min.js"></script>
@@ -211,6 +213,10 @@
     <div class="pane board" data-section="invest" aria-label="Invest: what to buy, from everything the desk knows">
       <div class="pane-toolbar"><h2 class="pane-title">Invest</h2><span class="dim small" id="investNote"></span><span class="spacer"></span><button type="button" class="ghost small" id="investRefresh">Refresh</button></div>
       <div id="invest" class="board-inner"><div class="dim">Loading…</div></div>
+    </div>
+    <div class="pane board" data-section="replay" aria-label="Replay: step through a past trading day bar by bar and practise on it">
+      <div class="pane-toolbar"><h2 class="pane-title">Replay</h2><span class="dim small" id="replayNote"></span></div>
+      <div id="replay" class="board-inner"><div class="dim">Loading…</div></div>
     </div>
     <div class="pane board" data-section="thesis" aria-label="Research: thesis tracker and price watches">
       <div class="pane-toolbar"><h2 class="pane-title">Research</h2>
@@ -653,6 +659,7 @@
 <script src="/signals.js"></script>
 <script src="/planmon.js"></script>
 <script src="/chartwin.js"></script>
+<script src="/ui.js"></script>
 <script src="/board.js"></script>
 <script src="/app.js"></script>
 <script src="/paper.js"></script>
@@ -680,6 +687,8 @@
 <script src="/master.js"></script>
 <script src="/config.js"></script>
 <script src="/invest.js"></script>
+<script src="/replay.js"></script>
 <script src="/live.js"></script>
+<script src="/nav.js"></script>
 </body>
 </html>

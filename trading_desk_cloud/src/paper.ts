@@ -7,6 +7,8 @@ import { clockNow, nyNow, isTradingDay, inSession, marketPhase, orderDay, sessio
 import { applyExit, dailyAtr, edgeStatus, exitPolicy, type ExitPolicy, type Horizon } from "./exits";
 import { scoreGate } from "./learn";
 import { deskConfig, entryTypeOf, sourceOf, SOURCE_LABEL, type DeskConfig, type EntryType } from "./deskcfg";
+import { queueAlert, fillAlert, exitAlert, haltAlert, guardAlert } from "./alerts"; // outbox only: both never throw and need no env
+import { queueMirror } from "./broker";
 
 export type Side = "long" | "short";
 /** "stop" only exists on rows from older versions; it is now handled exactly like a limit. */
@@ -251,6 +253,7 @@ async function fill(db: D1Database, o: Order, price: number, at: number): Promis
   await db.prepare(`INSERT INTO paper_positions (id,user,symbol,side,qty,entry,stop,target,status,source,note,opened_at,last_checked,fees,day_opened,order_id,exit_mode,src,init_stop,qty0,scaled,best,realized,trail,hold_days)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(p.id, p.user, p.symbol, p.side, p.qty, p.entry, p.stop, p.target, "open", p.source, p.note,
     p.opened_at, p.last_checked, p.fees, p.day_opened, p.order_id, p.exit_mode, p.src, p.init_stop, p.qty0, 0, price, 0, p.trail ?? null, p.hold_days ?? null).run();
+  if (o.source !== "manual") { await queueAlert(db, fillAlert(o, price, p.src)); await queueMirror(db, o, price); } // alert + optional Alpaca PAPER mirror (outboxes; sent by the cron)
   return p;
 }
 
@@ -264,6 +267,7 @@ async function closePos(db: D1Database, p: Position, price: number, reason: stri
     WHERE id = ? AND status = 'open'`).bind(at, price, reason, pnl, fees, nyNow(new Date(at * 1000)).date, p.id).run();
   if (!upd.meta.changes) return false;
   await db.prepare("UPDATE paper_accounts SET cash = cash + ? WHERE user = ?").bind(p.qty * p.entry + gross - out, p.user).run();
+  if (p.source !== "manual") await queueAlert(db, exitAlert(p, price, reason, pnl));
   return true;
 }
 /** Scale-out: sell half at +1R, move the stop to the entry price. The trade stays open with the other half. */
@@ -328,7 +332,7 @@ export async function freshness(symbol: string, maxMin?: number): Promise<{ fres
  *  strategy auto-trader) reaches placeOrder, and placeOrder asks here. Limits come from the one desk config.
  *  A halt stops NEW entries only: open positions keep their stops and targets. Manual orders are not gated. */
 export async function entryLimits(db: D1Database, user: string, symbol: string, src: string, cfg: DeskConfig, hold = false): Promise<{ ok: boolean; reason?: string }> {
-  const block = async (reason: string) => { await riskLog(db, user, symbol, "limit", reason); return { ok: false, reason }; };
+  const block = async (reason: string, haltKey?: string) => { await riskLog(db, user, symbol, "limit", reason); if (haltKey) await queueAlert(db, haltAlert(user, reason, haltKey)); return { ok: false, reason }; };
   try {
     const ny = nyNow(), t = nowS(), crypto = isCrypto(symbol), a = await getAccount(db, user);
     if (cfg.sources_off.includes(src)) return block(`${SOURCE_LABEL[src] || src} is switched off`);
@@ -350,11 +354,11 @@ export async function entryLimits(db: D1Database, user: string, symbol: string, 
     }
     if (cfg.daily_loss_halt_pct > 0 || cfg.weekly_loss_halt_pct > 0) {
       const eq = await equityOf(db, user), dayPnl = await todayPnl(db, user, ny.date);
-      if (cfg.daily_loss_halt_pct > 0 && dayPnl <= -eq * cfg.daily_loss_halt_pct / 100) return block(`daily loss halt: today is ${r2(dayPnl)} (limit -${cfg.daily_loss_halt_pct}% of equity). New entries resume tomorrow; open positions are kept`);
+      if (cfg.daily_loss_halt_pct > 0 && dayPnl <= -eq * cfg.daily_loss_halt_pct / 100) return block(`daily loss halt: today is ${r2(dayPnl)} (limit -${cfg.daily_loss_halt_pct}% of equity). New entries resume tomorrow; open positions are kept`, `daily:${ny.date}`);
       if (cfg.weekly_loss_halt_pct > 0) {
         const d = new Date(`${ny.date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); const monday = d.toISOString().slice(0, 10);
         const before = (await db.prepare("SELECT COALESCE(SUM(pnl), 0) AS p FROM paper_positions WHERE user = ? AND status = 'closed' AND day_closed >= ? AND day_closed < ?").bind(user, monday, ny.date).first<{ p: number }>())?.p ?? 0;
-        if (before + dayPnl <= -eq * cfg.weekly_loss_halt_pct / 100) return block(`weekly loss halt: this week is ${r2(before + dayPnl)} (limit -${cfg.weekly_loss_halt_pct}% of equity). New entries resume on Monday`);
+        if (before + dayPnl <= -eq * cfg.weekly_loss_halt_pct / 100) return block(`weekly loss halt: this week is ${r2(before + dayPnl)} (limit -${cfg.weekly_loss_halt_pct}% of equity). New entries resume on Monday`, `weekly:${monday}`);
       }
     }
     return { ok: true };
@@ -496,6 +500,7 @@ export async function setKillSwitch(db: D1Database, user: string, on: boolean, r
     const pos = (await db.prepare("SELECT id FROM paper_positions WHERE user = ? AND status = 'open'").bind(user).all<{ id: string }>()).results;
     for (const p of pos) { const r = await closePosition(db, user, p.id); if (!r.error) closed++; }
     await riskLog(db, user, "*", "kill", `Kill switch ON (${reason}): ${closed} positions closed, ${cancelled} orders cancelled`);
+    await queueAlert(db, haltAlert(user, `${reason}: ${closed} positions closed, ${cancelled} orders cancelled`));
   } else {
     // Re-arm from here: the drawdown guard measures from the current equity, not the old peak.
     await db.prepare("UPDATE paper_accounts SET peak_equity = ? WHERE user = ?").bind(await equityOf(db, user), user).run();
@@ -568,7 +573,7 @@ export async function autoTradeNewBriefs(db: D1Database) {
       sources: Array.isArray((p as Pick & { sources?: { type?: string }[] }).sources) ? ((p as Pick & { sources?: { type?: string }[] }).sources || []).map((x) => String(x.type || "")) : null }));
     const hz = (p: Pick): Horizon => (p.horizon === "swing" ? "swing" : "day");
     const paused = edge ? (["day", "swing"] as Horizon[]).filter((h) => edge[h].paused && picks.some((p) => hz(p) === h)) : [];
-    if (paused.length) { for (const a of accounts) for (const h of paused) await riskLog(db, a.user, "*", "edge-guard", edge![h].text); picks = picks.filter((p) => !paused.includes(hz(p))); }
+    if (paused.length) { for (const a of accounts) for (const h of paused) await riskLog(db, a.user, "*", "edge-guard", edge![h].text); for (const h of paused) await queueAlert(db, guardAlert(h, edge![h].text, ny.date)); picks = picks.filter((p) => !paused.includes(hz(p))); }
     if (pol.swing_long_only) picks = picks.filter((p) => !(hz(p) === "swing" && /short/i.test(p.bias || "") && !isCrypto(String(p.symbol || ""))));
     if (!picks.length) continue;
     for (const a of accounts) {

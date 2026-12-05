@@ -149,6 +149,8 @@ export type Part = { net_pct: number; trades: number; win_rate: number | null; p
 export type Result = Part & {
   id: string; name: string; symbol?: string; interval?: string; bars: number; from: number; to: number; buy_hold_pct: number; avg_bars: number | null; exposure_pct: number; long: { trades: number; net_pct: number }; short: { trades: number; net_pct: number };
   in_sample: Part; out_sample: Part; equity: { t: number; e: number; bh: number; dd: number }[]; list: Trade[]; perf: { all: Perf; long: Perf; short: Perf }; periods: { label: string; pct: number }[]; hist: { from: number; to: number; n: number }[]; sequence: number[]; open: { side: "long" | "short"; entry: number; since: number } | null; params: P; direction: string; commission_pct: number;
+  /** Only with the `full` option (walk-forward and portfolio tests): the account value at every bar and every closed trade. */
+  full?: { eq: number[]; trades: Trade[] };
 };
 const r2 = (v: number) => Math.round(v * 100) / 100, r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 export type Perf = { trades: number; winners: number; losers: number; win_rate: number | null; net_pct: number; gross_profit: number; gross_loss: number; profit_factor: number | null; avg_trade: number | null; avg_win: number | null; avg_loss: number | null; payoff: number | null; largest_win: number | null; largest_loss: number | null; avg_bars: number | null; max_losing_streak: number };
@@ -167,7 +169,7 @@ function part(trades: Trade[], eq: number[]): Part {
 }
 
 /** Run a built-in strategy by id, or any strategy definition (a converted one, for example). */
-export function runStrategy(idOrDef: string | Def, bars: Bar[], o: { params?: P; direction?: "both" | "long" | "short"; commission_pct?: number } = {}): Result {
+export function runStrategy(idOrDef: string | Def, bars: Bar[], o: { params?: P; direction?: "both" | "long" | "short"; commission_pct?: number; full?: boolean } = {}): Result {
   const def = typeof idOrDef === "string" ? STRATEGIES.find((s) => s.id === idOrDef) : idOrDef; if (!def) throw new Error("Unknown strategy.");
   const id = def.id;
   if (bars.length < 60) throw new Error("Not enough price history to test on.");
@@ -210,7 +212,7 @@ export function runStrategy(idOrDef: string | Def, bars: Bar[], o: { params?: P;
   const ls = (side: string) => { const t = trades.filter((x) => x.side === side); return { trades: t.length, net_pct: r2(t.reduce((s, x) => s + x.pct, 0)) }; };
   return { id, name: def.name, bars: bars.length, from: bars[0].time, to: last.time, ...part(trades, eq), buy_hold_pct: r2((last.close / bars[0].close - 1) * 100), avg_bars: trades.length ? r2(trades.reduce((s, t) => s + t.bars, 0) / trades.length) : null,
     exposure_pct: r2((inBars / bars.length) * 100), long: ls("long"), short: ls("short"), in_sample: part(trades.filter((t) => t.exit_time <= cutT), eq.slice(0, cut + 1)), out_sample: part(trades.filter((t) => t.entry_time > cutT), eq.slice(cut)),
-    equity, list: trades.slice(-400), perf: { all: perfOf(trades), long: perfOf(trades.filter((t) => t.side === "long")), short: perfOf(trades.filter((t) => t.side === "short")) }, periods, hist, sequence: pcts.slice(-120), open: pos ? { side: pos === 1 ? "long" : "short", entry: r4(entry), since: entryT } : null, params: p, direction: dir, commission_pct: o.commission_pct ?? 0.02 };
+    equity, list: trades.slice(-400), perf: { all: perfOf(trades), long: perfOf(trades.filter((t) => t.side === "long")), short: perfOf(trades.filter((t) => t.side === "short")) }, periods, hist, sequence: pcts.slice(-120), open: pos ? { side: pos === 1 ? "long" : "short", entry: r4(entry), since: entryT } : null, params: p, direction: dir, commission_pct: o.commission_pct ?? 0.02, ...(o.full ? { full: { eq, trades } } : {}) };
 }
 
 /** Every strategy on the same bars with its default settings. The last 30% of the bars is reported on its own. */

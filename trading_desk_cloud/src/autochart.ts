@@ -2,6 +2,7 @@
 // Entries come from the symbol's current plan (an open position/order, today's latest recommendation, or a
 // Deep Analysis) or, with no plan, from a strong candlestick signal on completed 5-minute bars. Exits are the
 // plan's stop / target (the paper engine), plus a strong reversal signal against the trade. Paper only.
+import { wilderAtr } from "./ta";
 import "../public/candles.js";
 import { candles, isCrypto, latestPrice } from "./market";
 import { kronosAgrees } from "./kronos";
@@ -294,11 +295,7 @@ export async function runChartAuto(db: D1Database) {
 }
 
 /** Wilder ATR(14) of the chart's own bars (the signal timeframe). */
-export function barAtr(bars: Bar[]): number | null {
-  if (bars.length < 16) return null; let a: number | null = null;
-  for (let i = 1; i < bars.length; i++) { const tr = Math.max(bars[i].high - bars[i].low, Math.abs(bars[i].high - bars[i - 1].close), Math.abs(bars[i].low - bars[i - 1].close)); a = a === null ? tr : (a * 13 + tr) / 14; }
-  return a;
-}
+export function barAtr(bars: Bar[]): number | null { return wilderAtr(bars); }
 async function equityNow(db: D1Database, user: string): Promise<number> { const { summary } = await import("./paper"); return (await summary(db, user)).account.equity; }
 /** A Deep Analysis from the last 5 days that says to get out of longs: returns why, else null. */
 async function deepFlatten(db: D1Database, symbol: string): Promise<string | null> {

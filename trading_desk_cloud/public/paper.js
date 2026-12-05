@@ -211,15 +211,6 @@ function accountsBoard(rows, current) {
   })));
   return sec;
 }
-function stat(label, value, cls = "", sub = "") {
-  const c = el("div", "bd-card"); c.append(el("div", "dim small", label), el("div", `mono big ${cls}`, value)); if (sub) c.append(el("div", `small ${cls}`, sub)); return c;
-}
-function table(headers, rows) {
-  const t = el("table", "bd-table"), th = el("tr");
-  headers.forEach((h) => th.append(el("th", null, h))); const thead = el("thead"); thead.append(th); t.append(thead);
-  const tb = el("tbody"); rows.forEach((r) => tb.append(r)); t.append(tb);
-  const w = el("div", "bd-table-wrap"); w.append(t); return w;
-}
 /** One line on which session is trading now and what that means for orders. */
 function sessionNote(ss) {
   const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -233,7 +224,6 @@ function sessionNote(ss) {
   }[phase];
   const n = el("div", `session-note ${phase}`); n.append(el("b", null, txt), el("span", "dim", ` ${hours}`)); return n;
 }
-function td(text, cls = "") { return el("td", cls, text == null ? "—" : String(text)); }
 
 function renderPaper(d) {
   const host = $("#paper"), a = d.account, ro = !!d.read_only; host.innerHTML = "";

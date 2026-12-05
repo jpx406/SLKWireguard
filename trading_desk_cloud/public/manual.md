@@ -59,6 +59,21 @@ This manual explains every section of the desk, the strategy behind each one, ho
 
 ## 2. The screen
 
+**Finding your way (new).** The sidebar has six groups instead of twenty separate screens. Pick a group, then a screen from the strip of tabs at the top:
+
+| Group | Screens | The question it answers |
+|---|---|---|
+| **Home** | Invest, Dashboard | What should I do today, and how is the account doing? |
+| **Ideas** | Market Board, Winners, Deep Analysis, Research, Options Flow | Where do trade ideas come from? |
+| **Trade** | Auto Trader, Paper Trading | What is the desk trading, and what do I hold? |
+| **Charts** | Chart, Monitor, Crypto | What is the price doing? |
+| **Lab** | Replay, Strategies, ML Signals, Kronos, Quant & Pairs | Experiments that still have to prove themselves |
+| **Review** | Performance, Journal | What worked, what did not, and why? |
+
+A group remembers the screen you last used in it. On a phone the bottom bar shows Watchlist, Home, Trade, Charts and More; **More** lists every screen under the same six headings. Briefs, Copilot and Position Size stay in the side panel on the right.
+
+**One score everywhere (new).** Auto Trader's verdict and the Invest screen now use the same rule, so a stock cannot be "Buy setup" on one and "Wait" on the other. Each input (trend, scan plan, Deep Analysis, the rule-based analysts, Kronos, the ML model) adds points only as far as its own record allows. A **Buy** needs 68 points or more **and at least two proven inputs in favour**; with one proven input the most it can be is "Worth a look" (a small position).
+
 **Top bar.** Sidebar toggle (collapses the menu to icons), the rules badge (*Paper Mode* when your trading rules are loaded), clocks for Riyadh and New York, the market state with a countdown, the Claude status dot, your account, the right-panel toggle and Preferences.
 
 **Sidebar.** The list of sections and, under it, your **watchlist**. Clicking a watchlist symbol changes the symbol everywhere: Chart, Dashboard and Quant Terminal follow at once.

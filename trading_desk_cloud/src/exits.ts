@@ -12,6 +12,7 @@
 // a time limit, and the multiples are re-fitted from the desk's own settled plans (calibrateExits), inside fixed
 // bounds, only when the evidence beats sampling error on old AND recent plans.
 import { candles } from "./market";
+import { wilderAtr } from "./ta";
 import { getSetting, setSetting } from "./db";
 
 export type Horizon = "day" | "swing";
@@ -56,9 +57,7 @@ type Bar = { time: number; open: number; high: number; low: number; close: numbe
 /** Wilder ATR(14) of daily bars, as known at the close of the last bar strictly before `beforeDay` (YYYY-MM-DD, UTC). */
 export function atrAsOf(daily: Bar[], beforeDay?: string): number | null {
   const bars = beforeDay ? daily.filter((b) => new Date(b.time * 1000).toISOString().slice(0, 10) < beforeDay) : daily;
-  if (bars.length < 16) return null; let a: number | null = null;
-  for (let i = 1; i < bars.length; i++) { const tr = Math.max(bars[i].high - bars[i].low, Math.abs(bars[i].high - bars[i - 1].close), Math.abs(bars[i].low - bars[i - 1].close)); a = a === null ? tr : (a * 13 + tr) / 14; }
-  return a;
+  return wilderAtr(bars);
 }
 const atrCache = new Map<string, { at: number; atr: number | null }>();
 /** Today's daily ATR for a symbol from completed days only (cached 30 minutes). null when it cannot be known. */

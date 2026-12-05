@@ -3,7 +3,8 @@
 // the scans, the Deep Analysis rating, the Kronos forecast, the market regime, the active strategy rules, the price
 // against the plan's levels) into one plain-language verdict a beginner can act on: Buy setup / Worth a look / Wait /
 // Avoid, with the reasons. Three presets decide what the master switch turns on. Paper only.
-import { deskConfig } from "./deskcfg";
+import { deskConfig, entryTypeOf } from "./deskcfg";
+import { buildFactors, decide, scoreContext, trendsFor, CONSIDER_SCORE, type Factor, type ScoreContext, type Trend } from "./score";
 import { directionNow, mlSettings } from "./ml/engine";
 import { quotes, isCrypto } from "./market";
 import { getSetting, getSettings, setSetting } from "./db";
@@ -22,48 +23,38 @@ export const PRESETS: Record<Preset, { label: string; text: string; min: number;
   balanced: { label: "Balanced", text: "Good setups (verdict 60+), entries from the plan or a strong candle signal, at most 5 at a time.", min: 60, rule: "both", max: 5 },
   active: { label: "Active", text: "Every reasonable setup (verdict 50+), plan or candle signals, at most 8 at a time.", min: 50, rule: "both", max: 8 },
 };
-export type Verdict = { score: number; action: "buy" | "consider" | "wait" | "avoid"; label: string; side: "long" | "short" | null; reasons: string[]; strategist: string };
+export type Verdict = { score: number; action: "buy" | "consider" | "wait" | "avoid"; label: string; side: "long" | "short" | null; reasons: string[]; strategist: string; factors: Factor[] };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** One verdict from everything known about a symbol. Reasons are written for a beginner. */
-export function verdictFor(x: { symbol: string; last: number | null; plan: Plan | null; rating: string | null; forecast: { prob_up: number; exp_move_pct: number } | null; regime: { regime: string; size_mult: number }; blocked: string | null; council?: Council | null; ml?: { decision: string; confidence: number; proven: boolean } | null }): Verdict {
-  const reasons: string[] = []; let score = 50; const p = x.plan, side = p ? p.side : null, long = side !== "short";
-  if (x.regime.size_mult <= 0) return { score: 0, action: "avoid", label: "Avoid", side, reasons: [`The market is in a ${x.regime.regime.replace("_", " ").toLowerCase()} state: the desk stays out.`], strategist: "Wait for the market to calm down before starting new trades." };
-  if (x.blocked) return { score: 20, action: "avoid", label: "Avoid", side, reasons: [`Your approved strategy rules exclude this one (${x.blocked}).`], strategist: "Skip it: this kind of trade has lost money in your own track record." };
-  if (!p) {
-    reasons.push("No plan from today's scans yet.");
-    if (x.rating) { const up = /Buy|Overweight/.test(x.rating); score += up ? 8 : /Sell|Underweight/.test(x.rating) ? -8 : 0; reasons.push(`Deep Analysis rates it ${x.rating}.`); }
-    if (x.forecast) { score += (x.forecast.prob_up - 0.5) * 30; reasons.push(`Kronos gives a ${Math.round(x.forecast.prob_up * 100)}% chance of closing higher.`); }
-    score = Math.round(Math.max(0, Math.min(100, score)));
-    return { score, action: "wait", label: "Wait", side: null, reasons, strategist: "Run a scan (or a Deep Analysis) to get an entry, a stop and a target. With Auto on, the desk can still trade strong candle signals here." };
-  }
-  if (p.source === "position") { reasons.push(`You are already in this trade from ${p.entry}.`); return { score: 60, action: "consider", label: "In trade", side, reasons, strategist: "Manage it: move the stop or target below, or sell now." }; }
-  if (p.score != null) { score += (p.score - 50) * 0.6; reasons.push(`The scan scored this setup ${Math.round(p.score)}/100${p.setup ? `: ${p.setup}` : ""}.`); }
-  else if (p.source === "deep") { score += 8; reasons.push("The plan comes from a Deep Analysis."); }
-  if (x.rating) {
-    const s = { Buy: 15, Overweight: 8, Hold: 0, Underweight: -8, Sell: -15 }[x.rating] ?? 0; score += long ? s : -s;
-    reasons.push(`Deep Analysis rates it ${x.rating}${(long ? s : -s) < 0 ? ", against this trade" : (long ? s : -s) > 0 ? ", which supports it" : ""}.`);
-  }
-  if (x.forecast) { const pr = long ? x.forecast.prob_up : 1 - x.forecast.prob_up; score += (pr - 0.5) * 30; reasons.push(`Kronos forecast: ${Math.round(x.forecast.prob_up * 100)}% chance of closing higher${pr < 0.45 ? ", against this trade" : ""}.`); }
-  // The ML direction model counts only when it has a proven out-of-sample edge and is confident.
-  if (x.ml && x.ml.proven && x.ml.decision !== "HOLD") { const agree = (x.ml.decision === "BUY") === long; score += agree ? 6 : -6; reasons.push(`ML model: ${x.ml.decision} at ${Math.round(x.ml.confidence * 100)}% confidence, which ${agree ? "agrees with" : "goes against"} this side`); }
-  if (x.council) { const c = long ? x.council.consensus : -x.council.consensus; score += Math.max(-8, Math.min(8, c / 6)); reasons.push(`The Six: ${x.council.label.toLowerCase()} (${x.council.consensus >= 0 ? "+" : ""}${x.council.consensus}), ${x.council.agree} of 6 agree${c < -12 ? ", against this trade" : ""}.`); }
-  if (x.regime.size_mult < 1) { score -= 5; reasons.push(`Market is ${x.regime.regime.replace("_", " ").toLowerCase()}: sizes are cut to ${x.regime.size_mult * 100}%.`); }
-  const t1 = p.targets[0] ?? null;
+/** One verdict from everything known about a symbol. The score and the action come from the shared engine (score.ts),
+ *  the same one the Invest screen uses; this function adds what is specific to a plan on Auto Trader: already in the
+ *  trade, the setup is over, where the entry is. Reasons are written for a beginner. */
+export function verdictFor(x: { symbol: string; last: number | null; plan: Plan | null; rating: string | null; forecast: { prob_up: number; exp_move_pct: number } | null; regime: { regime: string; size_mult: number }; blocked: string | null; council?: Council | null;
+  ml?: { decision: string; confidence: number; proven: boolean } | null; trend?: Trend | null; ctx: ScoreContext; deep?: { rating: string | null; trader_action?: string | null; text?: string | null } | null; thesis?: string | null }): Verdict {
+  const p = x.plan, side = p ? p.side : null, long = side !== "short";
+  if (x.regime.size_mult <= 0) return { score: 0, action: "avoid", label: "Avoid", side, reasons: [`The market is in a ${x.regime.regime.replace("_", " ").toLowerCase()} state: the desk stays out.`], strategist: "Wait for the market to calm down before starting new trades.", factors: [] };
+  if (x.blocked) return { score: 20, action: "avoid", label: "Avoid", side, reasons: [`Your approved strategy rules exclude this one (${x.blocked}).`], strategist: "Skip it: this kind of trade has lost money in your own track record.", factors: [] };
+  const scored = p && (p.source === "brief" || p.source === "deep") ? p : null;
+  const { factors, exitLongs } = buildFactors({ side: long ? "long" : "short", trend: x.trend ?? null, plan: scored, deep: x.deep ?? (x.rating ? { rating: x.rating } : null), six: x.council ? { consensus: x.council.consensus, label: x.council.label, agree: x.council.agree } : null, forecast: x.forecast, ml: x.ml ?? null, thesis: x.thesis ?? null }, x.ctx);
+  const call = decide(factors, { exitLongs, side: long ? "long" : "short" });
+  const reasons = factors.filter((f) => f.says !== "neutral" || f.weight !== "not counted").map((f) => `${f.says === "for" ? "For" : f.says === "against" ? "Against" : "Note"} · ${f.name}: ${f.text}${f.weight === "not counted" ? " (not counted)" : ""}`);
+  if (x.regime.size_mult < 1) reasons.push(`Market is ${x.regime.regime.replace("_", " ").toLowerCase()}: sizes are cut to ${x.regime.size_mult * 100}%.`);
+  if (!p) return { score: Math.min(call.score, CONSIDER_SCORE - 1), action: call.action === "avoid" ? "avoid" : "wait", label: call.action === "avoid" ? "Avoid" : "Wait", side: null, reasons: ["No plan from today's scans yet.", ...reasons], factors,
+    strategist: "Run a scan (or a Deep Analysis) to get an entry, a stop and a target. With Auto on, the desk can still trade the candle signals its limits allow here." };
+  if (p.source === "position") return { score: call.score, action: exitLongs && long ? "avoid" : "consider", label: "In trade", side, reasons: [`You are already in this trade from ${p.entry}.`, ...reasons], factors, strategist: exitLongs && long ? "Deep Analysis says to get out of this long: consider closing it." : "Manage it: move the stop or target below, or sell now." };
+  if (p.source === "order") return { score: call.score, action: "consider", label: "Order working", side, reasons: [`Your order to ${long ? "buy" : "short"} at ${p.entry} is working.`, ...reasons], factors, strategist: "Nothing to do until it fills, or cancel it in Paper Trading." };
+  const t1 = p.targets[0] ?? null, et = p.source === "deep" ? "limit" : entryTypeOf({ entry_type: p.entry_type, setup: p.setup, slot: p.slot, side: p.side, entry: p.entry, last: x.last });
   if (x.last != null && p.stop != null) {
-    const rr = t1 != null ? Math.abs(t1 - p.entry) / Math.max(1e-9, Math.abs(p.entry - p.stop)) : null;
-    if (rr != null) { score += rr >= 2 ? 5 : rr < 1 ? -10 : 0; reasons.push(`Reward is ${r2(rr)} times the risk.`); }
-    const gone = long ? x.last <= p.stop || (t1 != null && x.last >= t1) : x.last >= p.stop || (t1 != null && x.last <= t1);
-    if (gone) return { score: 25, action: "wait", label: "Missed", side, reasons: [...reasons, `The price (${x.last}) is already past the ${long ? (x.last <= p.stop ? "stop" : "target") : (x.last >= p.stop ? "stop" : "target")}: the setup is over.`], strategist: "Do not chase it. Wait for the next scan." };
+    // Past the target is over for every plan; under the stop is over only for a pullback entry (a breakout that has not triggered yet trades there normally).
+    const pastTarget = t1 != null && (long ? x.last >= t1 : x.last <= t1), throughStop = et === "limit" && (long ? x.last <= p.stop : x.last >= p.stop);
+    if (pastTarget || throughStop) return { score: 25, action: "wait", label: "Missed", side, reasons: [...reasons, `The price (${x.last}) is already past the ${throughStop ? "stop" : "target"}: the setup is over.`], strategist: "Do not chase it. Wait for the next scan.", factors };
     const ready = long ? x.last <= p.entry : x.last >= p.entry;
-    reasons.push(ready ? `The price (${x.last}) is at or better than the entry ${p.entry}: it would ${long ? "buy" : "short"} now.` : `Waiting for the price (${x.last}) to come to the entry ${p.entry}.`);
+    reasons.push(et !== "limit" ? `A breakout plan: it waits for ${et === "stop" ? "a trade through" : "a 5-minute close beyond"} ${p.entry} (now ${x.last}).` : ready ? `The price (${x.last}) is at or better than the entry ${p.entry}: it would ${long ? "buy" : "short"} now.` : `Waiting for the price (${x.last}) to come to the entry ${p.entry}.`);
   }
-  score = Math.round(Math.max(0, Math.min(100, score)));
-  const action = score >= 65 ? "buy" : score >= 55 ? "consider" : "wait";
-  const label = action === "buy" ? (long ? "Buy setup" : "Short setup") : action === "consider" ? "Worth a look" : "Wait";
-  const strategist = action === "buy" ? `Turn Auto on: it ${long ? "buys" : "shorts"} at ${p.entry}, exits at the stop ${p.stop ?? "—"} or the target ${t1 ?? "—"}.` : action === "consider" ? "A fair setup. Use a smaller amount, or wait for a Deep Analysis to confirm." : "Not convincing yet. Leave Auto off for this one.";
-  return { score, action, label, side, reasons, strategist };
+  const label = call.action === "buy" ? (long ? "Buy setup" : "Short setup") : call.action === "consider" ? "Worth a look" : call.action === "avoid" ? "Avoid" : "Wait";
+  const strategist = call.action === "buy" ? `Turn Auto on: it ${long ? "buys" : "shorts"} at ${p.entry}, exits at the stop ${p.stop ?? "—"} or the target ${t1 ?? "—"}.` : call.action === "consider" ? "A fair setup, but not enough proven inputs for a full position: use a smaller amount, or wait for a Deep Analysis to confirm." : call.action === "avoid" ? "The inputs speak against it. Leave Auto off for this one." : "Not convincing yet. Leave Auto off for this one.";
+  return { score: call.score, action: call.action, label, side, reasons, strategist, factors };
 }
 
 export async function masterView(db: D1Database, user: string, kind: "stocks" | "crypto") {
@@ -81,13 +72,18 @@ export async function masterView(db: D1Database, user: string, kind: "stocks" | 
   try { if ((await mlSettings(db)).verdict) mlmap = new Map((await directionNow(db, kind === "crypto" ? "crypto" : "stocks", symbols)).map((x) => [x.symbol, x])); } catch { /* optional */ }
   const qmap = new Map(qs.map((q) => [q.symbol, q as { symbol: string; last?: number | null; change_pct?: number | null }]));
   const amap = new Map(autos.map((a) => [a.symbol, a]));
+  // The shared scoring engine needs each symbol's daily trend, the Deep Analysis details and where every input's own record stands.
+  const ctx = await scoreContext(db), trends = await trendsFor(symbols.slice(0, 30));
+  const deepMap = new Map<string, { rating: string | null; trader_action: string; text: string }>();
+  try { for (const d of (await db.prepare("SELECT symbol, rating, data FROM deep_runs WHERE status = 'done' AND rating IS NOT NULL AND day >= date('now', '-10 days') ORDER BY created_at DESC LIMIT 80").all<{ symbol: string; rating: string | null; data: string | null }>()).results) {
+    if (deepMap.has(d.symbol)) continue; const x = JSON.parse(d.data || "{}") as Record<string, unknown>; deepMap.set(d.symbol, { rating: d.rating, trader_action: String(x.trader_action || ""), text: `${x.summary || ""} ${x.position_note || ""}` }); } } catch { /* no deep runs yet */ }
   const rows = [];
   for (const sym of symbols) {
     const plan = await planFor(db, user, sym), q = qmap.get(sym), last = q?.last ?? null;
     const blocked = active && plan && plan.source === "brief" ? ruleBlocks(active.rules, { score: plan.score ?? null, setup: plan.setup, symbol: sym }) : null;
-    const v = verdictFor({ symbol: sym, last, plan, rating: ratings[sym]?.rating ?? null, forecast: fcs[sym] ?? null, regime, blocked, council: cmap.get(sym) ?? null, ml: mlmap.get(sym) ?? null });
+    const v = verdictFor({ symbol: sym, last, plan, rating: ratings[sym]?.rating ?? null, forecast: fcs[sym] ?? null, regime, blocked, council: cmap.get(sym) ?? null, ml: mlmap.get(sym) ?? null, trend: trends.get(sym) ?? null, ctx, deep: deepMap.get(sym) ?? null });
     const a = amap.get(sym) as (Record<string, unknown> & { enabled: boolean }) | undefined;
-    rows.push({ symbol: sym, last, change_pct: q?.change_pct ?? null, plan, rating: ratings[sym]?.rating ?? null, forecast: fcs[sym] ?? null, verdict: v, auto: a ?? null, in_watchlist: wl.includes(sym), six: cmap.get(sym) ? { consensus: cmap.get(sym)!.consensus, label: cmap.get(sym)!.label, agree: cmap.get(sym)!.agree, radar: cmap.get(sym)!.radar.score } : null });
+    rows.push({ symbol: sym, last, change_pct: q?.change_pct ?? null, plan, rating: ratings[sym]?.rating ?? null, forecast: fcs[sym] ?? null, verdict: v, ml: mlmap.get(sym) ?? null, trend: trends.get(sym) ?? null, auto: a ?? null, in_watchlist: wl.includes(sym), six: cmap.get(sym) ? { consensus: cmap.get(sym)!.consensus, label: cmap.get(sym)!.label, agree: cmap.get(sym)!.agree, radar: cmap.get(sym)!.radar.score } : null });
   }
   rows.sort((x, y) => Number(!!y.auto?.enabled) - Number(!!x.auto?.enabled) || y.verdict.score - x.verdict.score);
   const preset = await getSetting<Preset>(db, `master_preset:${user}`, "balanced"), amount = await getSetting<number>(db, `master_amount:${user}`, 500);

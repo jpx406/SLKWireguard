@@ -90,6 +90,7 @@ function renderMaster() {
   // Strategist
   const adv = el("div", "mt-advice"); adv.append(el("b", null, "What the desk recommends"), el("p", null, v.strategist));
   const ul = el("ul", "small"); for (const t of v.reasons) ul.append(el("li", null, t)); adv.append(ul);
+  adv.append(el("div", "dim tiny", `Score ${v.score} of 100. The same rule as the Invest screen: a Buy needs 68 or more and at least two inputs with a proven record in favour.`));
   const more = el("div", "row gap wrap");
   const bDeep = el("button", "ghost small", "Run Deep Analysis"); bDeep.onclick = () => runDeep(r.symbol);
   const bKr = el("button", "ghost small", "Kronos forecast"); bKr.onclick = () => runKronos(r.symbol, d.kind === "crypto" ? "60m" : "60m", null);

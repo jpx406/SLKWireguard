@@ -32,12 +32,22 @@ export type DeskConfig = {
   max_bar_age_min: number;               // no automatic entry when the newest bar is older than this while the market trades
   exit_model: "fixed" | "scale";         // scale = half off at +1R, stop to break-even, trail the rest by 1 × ATR
   copy_stop_atr: number; copy_min_rr: number; copy_hold_days: number; // insider / 13F plans are swing trades
+  // --- alerts out of the app (src/alerts.ts) and the optional Alpaca PAPER mirror (src/broker.ts)
+  alert_events: string[];                // which of ALERT_EVENTS are sent to Telegram / the webhook
+  broker_mirror: boolean;                // also send automatic paper orders to the Alpaca PAPER account, to compare fills (off by default)
 };
+/** Every alert kind the desk can send. halt = loss halt or kill switch; fill / exit = automatic orders only;
+ *  routine = a scan routine failed, was skipped or hit a spend cap; guard = edge guard pause or a source switched off;
+ *  summary = one end-of-day message. */
+export const ALERT_EVENTS = ["halt", "fill", "exit", "routine", "guard", "summary"] as const;
+export const ALERT_EVENT_LABEL: Record<string, string> = { halt: "Loss halt or kill switch", fill: "An automatic order filled", exit: "An automatic position closed (with P&L and R)",
+  routine: "A scan routine failed, was skipped, or hit the spend cap", guard: "The edge guard paused a horizon, or a source was switched off", summary: "End-of-day summary" };
 export const DEFAULT_DESK: DeskConfig = {
   max_trades_per_day: 10, max_concurrent: 5, max_entries_per_symbol_per_day: 2, cooldown_after_stop_min: 30, daily_loss_halt_pct: 1, weekly_loss_halt_pct: 3, sources_off: [],
   kronos_gate: false, crypto_autotrade: false, candle_grades_allowed: ["A"], candle_patterns_blocked: ["piercingLine", "threeOutsideUp"], candle_patterns_research: ["morningStar", "bullishKicker"], signal_blackout_ny: ["09:30-10:30"],
   confirm_minutes: 5, max_chase_atr: 0.3, risk_min_pct: 0.25, max_notional_pct: 20, signal_min_stop_atr: 1, signal_min_stop_pct: 0.5, stop_slippage_pct: 0.05, commission_per_share: 0, max_bar_age_min: 2,
   exit_model: "scale", copy_stop_atr: 1.5, copy_min_rr: 3, copy_hold_days: 10,
+  alert_events: ["halt", "fill", "exit", "routine", "guard", "summary"], broker_mirror: false,
 };
 export const SOURCES = ["routine", "copy", "chart_signal", "chart_plan", "deep", "strategy"] as const;
 export const SOURCE_LABEL: Record<string, string> = { routine: "Scan routines", copy: "Winners / copy desk", chart_signal: "Chart autopilot: candle signals", chart_plan: "Chart autopilot: plans", deep: "Deep Analysis", strategy: "TV strategy auto-trader", manual: "Manual" };
@@ -49,13 +59,14 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
 export function sanitizeDesk(x: unknown, base: DeskConfig = DEFAULT_DESK): DeskConfig {
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, out = { ...base } as Record<string, unknown>;
   for (const [k, [lo, hi]] of Object.entries(B)) { const n = Number(o[k]); if (o[k] !== undefined && o[k] !== null && o[k] !== "" && Number.isFinite(n)) out[k] = Math.round(Math.min(hi, Math.max(lo, n)) * 1000) / 1000; }
-  for (const k of ["kronos_gate", "crypto_autotrade"]) if (typeof o[k] === "boolean") out[k] = o[k];
+  for (const k of ["kronos_gate", "crypto_autotrade", "broker_mirror"]) if (typeof o[k] === "boolean") out[k] = o[k];
   const list = (v: unknown, ok: (s: string) => boolean) => (Array.isArray(v) ? [...new Set(v.map((s) => String(s).trim()).filter(ok))].slice(0, 60) : null);
   const a = list(o.candle_grades_allowed, (s) => ["A", "B", "C"].includes(s)); if (a) out.candle_grades_allowed = a;
   for (const k of ["candle_patterns_blocked", "candle_patterns_research"]) { const v = list(o[k], (s) => /^[A-Za-z]{3,40}$/.test(s)); if (v) out[k] = v; }
   const w = list(o.signal_blackout_ny, (s) => HHMM.test(s)); if (w) out.signal_blackout_ny = w;
   const so = list(o.sources_off, (s) => (SOURCES as readonly string[]).includes(s)); if (so) out.sources_off = so;
   if (o.exit_model === "fixed" || o.exit_model === "scale") out.exit_model = o.exit_model;
+  const ev = list(o.alert_events, (s) => (ALERT_EVENTS as readonly string[]).includes(s)); if (ev) out.alert_events = ev;
   return out as DeskConfig;
 }
 let cache: { at: number; v: DeskConfig } | null = null;

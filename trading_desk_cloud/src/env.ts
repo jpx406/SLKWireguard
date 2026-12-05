@@ -16,6 +16,10 @@ export interface Env {
   ANTHROPIC_WORKSPACE?: string; // workspace id for Console trace links; "default" if unset
   ALPACA_KEY_ID?: string; // secret: Alpaca market-data key (real-time quotes and bars)
   ALPACA_SECRET_KEY?: string; // secret
+  ALPACA_PAPER_BASE?: string; // tests only: a local stand-in for https://paper-api.alpaca.markets (the broker mirror refuses any other host; see src/broker.ts)
+  TELEGRAM_BOT_TOKEN?: string; // optional secret: alerts to Telegram (src/alerts.ts); needs TELEGRAM_CHAT_ID too
+  TELEGRAM_CHAT_ID?: string; // optional secret: the chat the alerts go to
+  ALERT_WEBHOOK_URL?: string; // optional secret: alerts as JSON {event, title, text, at, data} to this https URL
   QUOTE_HUB?: DurableObjectNamespace; // the live price stream hub (src/stream.ts); absent = prices are polled
   ALPACA_STREAM_BASE?: string; // tests only: mock Alpaca stream server
   ALPACA_DATA_BASE?: string; // tests only: mock Alpaca data server

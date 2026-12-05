@@ -19,6 +19,9 @@ import { finalizeConvert } from "./pineconv";
 import { finalizeStrategy, rulesPrompt } from "./strategy";
 import { exitPrompt } from "./exits";
 import { normalizePicks } from "./picks";
+import { alertChecks, flushAlerts } from "./alerts";
+import { flushBroker } from "./broker";
+import { housekeepTick } from "./housekeeping";
 
 export async function getScanFilters(db: D1Database): Promise<ScanFilters> {
   return sanitizeFilters(await getSetting<unknown>(db, "scan_filters", DEFAULT_FILTERS));
@@ -320,6 +323,7 @@ export async function runSchedule(env: Env, now = clockNow()) {
   try { await runEngine(env.DB); } catch (e) { console.error("paper engine", e); }
   try { await runChartAuto(env.DB); } catch (e) { console.error("chart autopilot", e); }
   try { await runTvAuto(env.DB); } catch (e) { console.error("strategy auto", e); }
+  try { await (await import("./nightly")).nightlyTick(env.DB, now); } catch (e) { console.error("nightly strategy check", e); }
   try { await learnTick(env.DB); } catch (e) { console.error("learning", e); }
   // Only the steps that talk to Claude need the agent. Auto-trading finished briefs, price watches, forecast scoring
   // and the weekly model retrain do not, and must not stop silently because an agent id is missing from the config.
@@ -332,6 +336,9 @@ export async function runSchedule(env: Env, now = clockNow()) {
   try { if (agent) await finalizeTheses(env); await checkWatches(env); } catch (e) { console.error("thesis", e); }
   try { await mlSchedule(env, now); } catch (e) { console.error("ml", e); }
   if (agent) { try { await finalizeConvert(env); } catch (e) { console.error("pine conversion", e); } }
+  try { await flushBroker(env); } catch (e) { console.error("broker mirror", e); } // Alpaca PAPER mirror (off unless switched on in the desk config)
+  try { await alertChecks(env, now); await flushAlerts(env); } catch (e) { console.error("alerts", e); }
+  try { await housekeepTick(env.DB, now); } catch (e) { console.error("housekeeping", e); }
   if (!agent) return; // the scans themselves need the agent
   const ny = nyNow(now);
   const ap = await getAutopilot(env.DB);

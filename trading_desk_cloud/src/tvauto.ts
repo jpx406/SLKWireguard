@@ -58,6 +58,16 @@ export async function setTvAuto(db: D1Database, user: string, b: { symbol?: unkn
   return null;
 }
 export async function removeTvAuto(db: D1Database, user: string, symbol: string) { await ensure(db); await db.prepare("DELETE FROM tv_auto WHERE user = ? AND symbol = ?").bind(user, symbol.toUpperCase()).run(); }
+// ---- used by the nightly strategy selection (nightly.ts): it arms an approved rule with setTvAuto and pauses a failing one here
+/** The strategy definition an auto-trader may run for this user (a converted one only when verified). */
+export const tvDef = defOf;
+/** One auto-trader row as stored (`params` is still JSON text), or null. */
+export async function getTvAuto(db: D1Database, user: string, symbol: string): Promise<TvAuto | null> { await ensure(db); return db.prepare("SELECT * FROM tv_auto WHERE user = ? AND symbol = ?").bind(user, symbol.toUpperCase()).first<TvAuto>(); }
+/** Write a note on an auto-trader row; with `pause` it is also switched off. An open paper position is left as it is. */
+export async function noteTvAuto(db: D1Database, user: string, symbol: string, text: string, pause = false) {
+  await ensure(db);
+  await db.prepare(`UPDATE tv_auto SET ${pause ? "enabled = 0, " : ""}last_note = ?, last_at = ? WHERE user = ? AND symbol = ?`).bind(text.slice(0, 300), Math.floor(Date.now() / 1000), user, symbol.toUpperCase()).run();
+}
 
 /** Every minute: bring each enabled auto-trader's paper position in line with its strategy. Returns how many acted. */
 export async function runTvAuto(db: D1Database): Promise<number> {
