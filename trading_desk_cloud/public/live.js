@@ -144,3 +144,7 @@ checkVersion();
 setInterval(() => { if (!document.hidden) checkVersion(); }, 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
 window.addEventListener("pageshow", (e) => { if (e.persisted) checkVersion(); }); // restored from the phone's back/forward memory
+
+/* Safety net: the app never scrolls as a page (each pane scrolls inside itself). If anything ever moves the page
+   (a focused element outside the window, a browser restoring a position), put it straight back. */
+addEventListener("scroll", () => { const s = document.scrollingElement; if (s && (s.scrollTop || s.scrollLeft)) { s.scrollTop = 0; s.scrollLeft = 0; } }, { passive: true });

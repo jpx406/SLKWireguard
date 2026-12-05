@@ -1021,3 +1021,11 @@ tr.src-off td { opacity: .62; } tr.src-off td.src-sw, tr.src-off td.sym { opacit
 .win-problems { margin: 8px 0; } .win-card.win-failed { border-left: 3px solid var(--down); padding-left: 8px; } .win-card.win-empty { border-left: 3px solid var(--warn, #b45309); padding-left: 8px; }
 .win-prob { margin: 4px 0 6px; overflow-wrap: anywhere; }
 @media (max-width: 700px) { .st-pacts { white-space: normal; } .tl-table td.tl-plan { min-width: 150px; } }
+
+/* Switches hide their real checkbox with position:absolute. Without a positioned parent that checkbox sits at a page
+   position far below the window, and focusing it (a click on the switch) scrolled the whole app out of view: a blank
+   screen with no way back. Anchor it to its own switch, and never let the page itself scroll: every screen scrolls
+   inside its own pane. */
+.mt-master, .mt-switch, .check, label.switch { position: relative; }
+.mt-master input, .mt-switch input { left: 0; top: 0; }
+html, body { overflow: clip; }
