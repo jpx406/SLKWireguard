@@ -568,7 +568,6 @@ async function api(req: Request, env: Env, url: URL, who: Identity): Promise<Res
       await setSetting(env.DB, "deep_min_score", Math.round(n));
     }
     if ("learn_apply" in patch) await setSetting(env.DB, "learn_apply", !!patch.learn_apply);
-    if ("kronos_gate" in patch) await setSetting(env.DB, "kronos_gate", !!patch.kronos_gate);
     if ("kronos_samples" in patch) { const n = Number(patch.kronos_samples); if (!(n >= 1 && n <= 100)) return bad("Kronos samples: 1 to 100."); await setSetting(env.DB, "kronos_samples", Math.round(n)); }
     if ("fomo_link" in patch) { const v = String(patch.fomo_link || "").trim(); if (v && !/^https:\/\/[^\s]{3,200}$/.test(v)) return bad("FOMO link must be an https URL."); await setSetting(env.DB, "fomo_link", v); }
     if ("crypto_watchlist" in patch) await setSetting(env.DB, "crypto_watchlist", (Array.isArray(patch.crypto_watchlist) ? patch.crypto_watchlist : []).map((x) => String(x).trim().toUpperCase()).filter((x) => SYMBOL_RE.test(x) && isCrypto(x)).slice(0, 30));

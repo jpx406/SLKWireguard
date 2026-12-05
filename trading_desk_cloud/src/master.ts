@@ -3,6 +3,7 @@
 // the scans, the Deep Analysis rating, the Kronos forecast, the market regime, the active strategy rules, the price
 // against the plan's levels) into one plain-language verdict a beginner can act on: Buy setup / Worth a look / Wait /
 // Avoid, with the reasons. Three presets decide what the master switch turns on. Paper only.
+import { deskConfig } from "./deskcfg";
 import { directionNow, mlSettings } from "./ml/engine";
 import { quotes, isCrypto } from "./market";
 import { getSetting, getSettings, setSetting } from "./db";
@@ -90,7 +91,10 @@ export async function masterView(db: D1Database, user: string, kind: "stocks" | 
   }
   rows.sort((x, y) => Number(!!y.auto?.enabled) - Number(!!x.auto?.enabled) || y.verdict.score - x.verdict.score);
   const preset = await getSetting<Preset>(db, `master_preset:${user}`, "balanced"), amount = await getSetting<number>(db, `master_amount:${user}`, 500);
-  return { kind, day: ny.date, rows, radar: councils.slice(0, 5).map((c) => ({ symbol: c.symbol, score: c.radar.score, consensus: c.consensus, label: c.label, buy_share: c.radar.buy_share, rvol: c.radar.rvol })), regime, preset, presets: PRESETS, amount, cash: r2(acct.cash), kill_switch: acct.s.kill_switch, kill_reason: acct.s.kill_reason, strategy: active ? active.version : null, kelly: await kellyRead(db),
+  // A style may arm more charts than the desk lets trade at once: say the real number, not the style's.
+  const cap = Math.min(acct.s.auto_max_positions, (await deskConfig(db)).max_concurrent);
+  const presets = Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, { ...p, max: Math.min(p.max, cap), text: p.text.replace(/at most \d+ at a time/, `at most ${Math.min(p.max, cap)} at a time`) }])) as typeof PRESETS;
+  return { kind, day: ny.date, rows, radar: councils.slice(0, 5).map((c) => ({ symbol: c.symbol, score: c.radar.score, consensus: c.consensus, label: c.label, buy_share: c.radar.buy_share, rvol: c.radar.rvol })), regime, preset, presets, amount, cash: r2(acct.cash), kill_switch: acct.s.kill_switch, kill_reason: acct.s.kill_reason, strategy: active ? active.version : null, kelly: await kellyRead(db),
     on: rows.filter((r) => r.auto?.enabled).length, in_trade: rows.filter((r) => (r.auto as { position?: unknown } | null)?.position).length };
 }
 

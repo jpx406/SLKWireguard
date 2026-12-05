@@ -7,18 +7,21 @@ import { getSetting, getSettings } from "./db";
 import { DEFAULT_DESK, DESK_BOUNDS, SOURCES, SOURCE_LABEL, deskConfig, sourceOf } from "./deskcfg";
 import { getAccount, ensurePaper } from "./paper";
 import { PRESETS, type Preset } from "./master";
+import { scoreGate } from "./learn";
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export async function configView(db: D1Database, user: string) {
   const cfg = await deskConfig(db), a = await getAccount(db, user), s = (await getSettings(db)) as unknown as Record<string, unknown>;
   const preset = await getSetting<Preset>(db, `master_preset:${user}`, "balanced"), P = PRESETS[preset] ?? PRESETS.balanced;
+  let useScore = true; try { useScore = (await scoreGate(db)).use_score; } catch { useScore = true; }
   const eff = {
+    score_used: useScore, max_armed_note: P.max > Math.min(a.s.auto_max_positions, cfg.max_concurrent) ? `${P.label} may arm up to ${P.max} charts, but only ${Math.min(a.s.auto_max_positions, cfg.max_concurrent)} trades can be open at once` : "",
     min_score: a.s.auto_min_score, verdict_min: P.min, preset: P.label, deep_min_score: Number(s.deep_min_score) || 0, risk_pct: a.s.risk_pct,
     max_trades_per_day: Math.min(a.s.auto_max_trades_day, cfg.max_trades_per_day), max_concurrent: Math.min(a.s.auto_max_positions, cfg.max_concurrent), max_armed: P.max,
   };
   return { config: cfg, defaults: DEFAULT_DESK, bounds: DESK_BOUNDS, sources: SOURCES.map((id) => ({ id, label: SOURCE_LABEL[id], off: cfg.sources_off.includes(id) })), effective: eff,
     // The one sentence every page shows.
-    summary: `Automatic trading: scan picks scoring ${eff.min_score}+ and Auto Trader verdicts ${eff.verdict_min}+ (${eff.preset}); at most ${eff.max_trades_per_day} entries a day, ${eff.max_concurrent} open at once, ${cfg.max_entries_per_symbol_per_day} per symbol; ${eff.risk_pct}% of equity at risk per trade; new entries stop at -${cfg.daily_loss_halt_pct}% on the day or -${cfg.weekly_loss_halt_pct}% on the week. Deep Analysis runs on picks scoring ${eff.deep_min_score}+.` };
+    summary: `Automatic trading: ${useScore ? `scan picks scoring ${eff.min_score}+` : "scan picks on the allow-list (the score is set aside: it has not separated winners from losers)"} and Auto Trader verdicts ${eff.verdict_min}+ (${eff.preset}); at most ${eff.max_trades_per_day} entries a day, ${eff.max_concurrent} open at once, ${cfg.max_entries_per_symbol_per_day} per symbol; ${eff.risk_pct}% of equity at risk per trade; new entries stop at -${cfg.daily_loss_halt_pct}% on the day or -${cfg.weekly_loss_halt_pct}% on the week. Deep Analysis runs on picks scoring ${eff.deep_min_score}+.` };
 }
 
 type Row = { id: string; symbol: string; side: string; qty: number; entry: number; stop: number | null; exit: number | null; pnl: number | null; source: string; note: string | null; exit_reason: string | null;

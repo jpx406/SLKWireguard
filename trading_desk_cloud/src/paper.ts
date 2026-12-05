@@ -5,6 +5,7 @@ import { activeRules, ruleBlocks } from "./strategy";
 import { kellyRead, marketRegime, riskLog, type RegimeRead } from "./risk";
 import { clockNow, nyNow, isTradingDay, inSession, marketPhase, orderDay, sessionTimes, nextTradingDate } from "./briefs";
 import { applyExit, dailyAtr, edgeStatus, exitPolicy, type ExitPolicy, type Horizon } from "./exits";
+import { scoreGate } from "./learn";
 import { deskConfig, entryTypeOf, sourceOf, SOURCE_LABEL, type DeskConfig, type EntryType } from "./deskcfg";
 
 export type Side = "long" | "short";
@@ -581,6 +582,9 @@ export async function autoTradeNewBriefs(db: D1Database) {
 
 async function autoTradeAccount(db: D1Database, a: Account & { s: PaperSettings }, picks: Pick[], b: { id: string; label: string; slot: string }, pol: ExitPolicy) {
   const cfg = await deskConfig(db);
+  // When the score has stopped separating winners from losers, the account's score threshold is set aside too (the
+  // allow-list in the active rules has already filtered the picks); otherwise two places would disagree.
+  let useScore = true; try { useScore = (await scoreGate(db)).use_score; } catch { useScore = true; }
   const s = a.s, today = nyNow().date;
   const cap = (await activeRules(db))?.rules.max_trades_day;
   let tradesLeft = Math.min(s.auto_max_trades_day, cap ?? Infinity) - ((await db.prepare("SELECT COUNT(*) AS n FROM paper_orders WHERE user = ? AND source = 'auto' AND day = ? AND status IN ('open', 'filled')")
@@ -597,7 +601,7 @@ async function autoTradeAccount(db: D1Database, a: Account & { s: PaperSettings 
   for (const p of [...picks].sort((x, y) => (num(y.score) ?? 0) - (num(x.score) ?? 0))) {
     if (slots <= 0 || tradesLeft <= 0) break;
     const symbol = String(p.symbol || "").toUpperCase(), entry = num(p.entry), planStop = num(p.stop);
-    if (!symbol || busy.has(symbol) || blocked.has(symbol) || entry === null || planStop === null || entry === planStop || (num(p.score) ?? 0) < s.auto_min_score) continue;
+    if (!symbol || busy.has(symbol) || blocked.has(symbol) || entry === null || planStop === null || entry === planStop || (useScore && (num(p.score) ?? 0) < s.auto_min_score)) continue;
     const side: Side = /short/i.test(p.bias || "") ? "short" : "long";
     if (s.auto_side !== "both" && s.auto_side !== side) continue;
     if (entry < s.auto_min_price) continue;

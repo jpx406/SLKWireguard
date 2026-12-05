@@ -33,8 +33,6 @@ const nowS = () => Math.floor(clockNow().getTime() / 1000);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const SYMBOL = /^[A-Z0-9.\-]{1,15}$/;
-const MAX_ENTRIES_PER_DAY = 4;      // per symbol and account: a chart that keeps stopping out stays off for the day
-const REENTRY_COOLDOWN_SEC = 30 * 60;
 
 let ready = false;
 export async function ensureAutoChart(db: D1Database) {
@@ -196,9 +194,9 @@ export async function runChartAuto(db: D1Database) {
       if (ord) continue; // waiting for the entry
       // Entry guards: per-day cap, re-entry cooldown after an exit, cash.
       const todayN = (await db.prepare("SELECT COUNT(*) AS n FROM paper_orders WHERE user = ? AND symbol = ? AND source = 'chart' AND day = ?").bind(r.user, r.symbol, ny.date).first<{ n: number }>())?.n ?? 0;
-      if (todayN >= MAX_ENTRIES_PER_DAY) continue;
+      if (todayN >= cfg.max_entries_per_symbol_per_day) continue; // the same number the risk gate uses
       const lastClose = await db.prepare("SELECT closed_at FROM paper_positions WHERE user = ? AND symbol = ? AND status = 'closed' ORDER BY closed_at DESC LIMIT 1").bind(r.user, r.symbol).first<{ closed_at: number }>();
-      if (lastClose && nowS() - lastClose.closed_at < REENTRY_COOLDOWN_SEC) continue;
+      if (lastClose && nowS() - lastClose.closed_at < cfg.cooldown_after_stop_min * 60) continue; // one cooldown, from the desk config
       // Hard gate before every entry: kill switch, drawdown guard, stale data, regime (size multiplier).
       const gate = await riskGate(db, r.user, r.symbol);
       if (!gate.ok) { await note(db, r, `Blocked by the risk gate: ${gate.reason}`); continue; }

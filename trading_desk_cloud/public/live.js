@@ -107,6 +107,14 @@ function streamCandle(px, ts) {
 }
 function streamConnect() {
   const st = state.stream; if (st.ws || !state.settings || document.hidden) return;
+  // Ask first whether the desk has a stream at all: opening a socket that will be refused fills the console with errors.
+  if (st.checking) return;
+  if (st.available === undefined || Date.now() - (st.checkedAt || 0) > 300000) {
+    st.checking = true; fetch("/api/stream", { headers: { "Content-Type": "application/json" } }).then((r) => (r.ok ? r.json() : null)).then((j) => { st.available = !!j?.available; st.detail = j && !j.available ? j.detail || "" : ""; }).catch(() => { st.available = false; })
+      .finally(() => { st.checking = false; st.checkedAt = Date.now(); if (st.available) streamConnect(); else { clearTimeout(st.timer); st.timer = setTimeout(() => { st.timer = null; streamConnect(); }, 300000); } });
+    return;
+  }
+  if (!st.available) return;
   let ws; try { ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/stream`); } catch { return; }
   st.ws = ws; let opened = false;
   ws.onopen = () => { opened = true; st.open = true; st.retry = 0; st.key = ""; streamSubscribe(true); };

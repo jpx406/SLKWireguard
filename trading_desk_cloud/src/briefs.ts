@@ -321,15 +321,18 @@ export async function runSchedule(env: Env, now = clockNow()) {
   try { await runChartAuto(env.DB); } catch (e) { console.error("chart autopilot", e); }
   try { await runTvAuto(env.DB); } catch (e) { console.error("strategy auto", e); }
   try { await learnTick(env.DB); } catch (e) { console.error("learning", e); }
-  if (!env.AGENT_ID || !env.ENVIRONMENT_ID || !env.ANTHROPIC_API_KEY) return;
-  await finalizeBriefs(env);
+  // Only the steps that talk to Claude need the agent. Auto-trading finished briefs, price watches, forecast scoring
+  // and the weekly model retrain do not, and must not stop silently because an agent id is missing from the config.
+  const agent = !!(env.AGENT_ID && env.ENVIRONMENT_ID && env.ANTHROPIC_API_KEY);
+  if (agent) await finalizeBriefs(env);
   try { await autoTradeNewBriefs(env.DB); } catch (e) { console.error("auto-trade", e); }
-  try { await finalizeDeep(env); await deepAfterBriefs(env); } catch (e) { console.error("deep analysis", e); }
-  try { await finalizeKronos(env); if (nyNow(now).minutes % 15 === 0) await evaluateForecasts(env.DB); } catch (e) { console.error("kronos", e); }
-  try { await finalizeStrategy(env); } catch (e) { console.error("strategy", e); }
-  try { await finalizeTheses(env); await checkWatches(env); } catch (e) { console.error("thesis", e); }
+  if (agent) { try { await finalizeDeep(env); await deepAfterBriefs(env); } catch (e) { console.error("deep analysis", e); } }
+  try { if (agent) await finalizeKronos(env); if (nyNow(now).minutes % 15 === 0) await evaluateForecasts(env.DB); } catch (e) { console.error("kronos", e); }
+  if (agent) { try { await finalizeStrategy(env); } catch (e) { console.error("strategy", e); } }
+  try { if (agent) await finalizeTheses(env); await checkWatches(env); } catch (e) { console.error("thesis", e); }
   try { await mlSchedule(env, now); } catch (e) { console.error("ml", e); }
-  try { await finalizeConvert(env); } catch (e) { console.error("pine conversion", e); }
+  if (agent) { try { await finalizeConvert(env); } catch (e) { console.error("pine conversion", e); } }
+  if (!agent) return; // the scans themselves need the agent
   const ny = nyNow(now);
   const ap = await getAutopilot(env.DB);
   if (!ap.enabled) return;
