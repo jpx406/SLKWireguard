@@ -1,0 +1,13 @@
+/* TV Strategies: Walk-forward tab, Portfolio tab and the nightly check on the Promoted tab.
+   Optional polish: the screen works without this file (it reuses the st-* and bd-* classes in style.css).
+   To use it, link it after style.css:  <link rel="stylesheet" href="/strategies2.css"> */
+.st-verdict { border: 1px solid currentColor; line-height: 1.45; }
+.st-verdict.up { background: color-mix(in srgb, var(--up) 10%, transparent); }
+.st-checks { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.st-nightly { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px 10px; background: var(--panel-2); }
+.st-nightly .st-auto { border-bottom: none; }
+.st-nightly .st-auto-txt { min-width: 220px; }
+.st-nightly p { margin: 0; }
+.st-pane td .st-why { max-width: 280px; }
+.st-pane td.wrap { white-space: normal; min-width: 140px; }
+@media (max-width: 700px) { .st-nightly .st-auto > label, .st-nightly .st-auto > button { flex: 1 1 100%; } }

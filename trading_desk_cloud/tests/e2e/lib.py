@@ -95,7 +95,8 @@ def one(query, params=()):
 # ------------------------------------------------------------------------------------------------ clock
 def shift():
     try:
-        return int(open(os.path.join(STATE, "shift")).read().strip())
+        with open(os.path.join(STATE, "shift")) as fh:
+            return int(fh.read().strip())
     except Exception:
         return 0
 
@@ -126,7 +127,8 @@ def set_prices(symbols, keep=True):
     cur = {}
     if keep and os.path.exists(PRICES):
         try:
-            cur = json.load(open(PRICES))
+            with open(PRICES) as fh:
+                cur = json.load(fh)
         except ValueError:
             cur = {}
     cur.update(symbols)
@@ -142,11 +144,11 @@ def market(symbol, px, atr=4.0, **bars):
 
 
 # ------------------------------------------------------------------------------------------------ scheduled job
-def tick(settle=0.4):
+def tick(settle=0.5, until=None):
     """Run the every-minute job once and wait until it has finished.
 
-    The handler answers before its work is done (it runs under waitUntil), so the end is detected from the database:
-    the job has finished when nothing has been written for a short while."""
+    The handler may answer before its work is done (it runs under waitUntil), so the end is detected from the database:
+    first `until()` must be true (when given), then the job has finished once nothing has been written for a short while."""
     req = urllib.request.Request(BASE + CRON)
     with urllib.request.urlopen(req, timeout=60) as r:
         r.read()
@@ -154,6 +156,10 @@ def tick(settle=0.4):
     if f is None:
         time.sleep(3)
         return
+    if until is not None:
+        end = time.time() + 30
+        while time.time() < end and not until():
+            time.sleep(0.05)
     def stamp():
         return max((os.path.getmtime(p) for p in (f, f + "-wal") if os.path.exists(p)), default=0)
     deadline, last, quiet = time.time() + 30, stamp(), time.time()
@@ -194,8 +200,14 @@ def pick(symbol, entry, stop, target=None, setup="Pullback to VWAP", score=90, *
 def run_brief(picks, **kw):
     """Insert a brief and run the scheduled job once. Returns the brief id."""
     bid = brief(picks, **kw)
-    tick()
+    tick(until=lambda: (one("SELECT auto_done FROM briefs WHERE id = ?", (bid,)) or {}).get("auto_done") == 1)
     return bid
+
+
+def rerun_brief(bid):
+    """Offer the same finished brief to the auto-trader again (as if it had not been handled yet)."""
+    sql("UPDATE briefs SET auto_done = NULL WHERE id = ?", (bid,))
+    tick(until=lambda: (one("SELECT auto_done FROM briefs WHERE id = ?", (bid,)) or {}).get("auto_done") == 1)
 
 
 # ------------------------------------------------------------------------------------------------ state

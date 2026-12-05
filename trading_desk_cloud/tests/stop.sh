@@ -4,7 +4,7 @@ S="${TD_TEST_DIR:-${TMPDIR:-/tmp}/trading-desk-test}"
 [ -f "$S/pids" ] || exit 0
 for pid in $(cat "$S/pids"); do
   case "$pid" in ''|*[!0-9]*) continue;; esac
-  # the id is a process-group leader (setsid): end the whole group, but only if it is still one of ours
+  # the id is a process-group leader (see start.sh): end the whole group, but only if it is still one of ours
   if kill -0 "$pid" 2>/dev/null && grep -qaE "mock_yahoo|wrangler" "/proc/$pid/cmdline" 2>/dev/null; then
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
   fi

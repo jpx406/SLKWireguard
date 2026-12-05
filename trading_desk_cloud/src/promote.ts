@@ -2,6 +2,8 @@
 // in-sample (first 70% of the history) and out-of-sample (last 30%) results as a PROPOSED rule. The admin approves or
 // rejects it. A promotion whose out-of-sample part is too thin (< 30 trades) or not profitable is "not validated" and
 // can never be approved. Approval is a record of a decision: it does NOT start any trading by itself.
+// The nightly check (nightly.ts) re-tests every approved promotion; only when the admin has switched on "run approved
+// strategies automatically" does a promotion that passes get a PAPER auto-trader (and a failing one get paused).
 import type { Part, Result } from "./strategies";
 
 export const PROMOTE_MIN_OOS_TRADES = 30;
@@ -42,7 +44,7 @@ const view = (r: Row): Promotion => ({ ...r, params: parse(r.params, {}), in_sam
 export async function listPromoted(db: D1Database): Promise<{ rows: Promotion[]; min_oos_trades: number; note: string }> {
   await ensure(db);
   const { results } = await db.prepare("SELECT * FROM strategy_promotions ORDER BY created_at DESC LIMIT 200").all<Row>();
-  return { rows: results.map(view), min_oos_trades: PROMOTE_MIN_OOS_TRADES, note: "Approving a rule records the decision only. It does not start any trading by itself." };
+  return { rows: results.map(view), min_oos_trades: PROMOTE_MIN_OOS_TRADES, note: "Approving a rule records the decision only. It does not start any trading by itself; paper trading of approved rules starts only when the admin switches on the nightly automatic run." };
 }
 
 /** Store a freshly tested strategy as a proposed rule. `r` must come from runStrategy on the server, never from the browser. */

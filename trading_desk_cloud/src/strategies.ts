@@ -67,9 +67,9 @@ function technicalRating(b: Bar[]) {
   const c = C(b), h = H(b), l = L(b), mas = [10, 20, 30, 50, 100, 200].flatMap((n) => [sma(c, n), ema(c, n)]);
   const rsi = rsiOf(c, 14), hh = highest(h, 14), ll = lowest(l, 14), k = sma(c.map((v, i) => (100 * (v - ll[i])) / (hh[i] - ll[i] || 1)), 3), d = sma(k, 3);
   const tp = b.map((x) => (x.high + x.low + x.close) / 3), tpm = sma(tp, 20), md = tp.map((_, i) => { if (i < 19) return N; let s = 0; for (let q = i - 19; q <= i; q++) s += Math.abs(tp[q] - tpm[i]); return s / 20; }), cci = tp.map((v, i) => (v - tpm[i]) / (0.015 * (md[i] || 1)));
-  const { adx, plus, minus } = dmi(b, 14, 14), hl2 = b.map((x) => (x.high + x.low) / 2), ao = sma(hl2, 5).map((v, i) => v - sma(hl2, 34)[i]);
-  const macd = ema(c, 12).map((v, i) => v - ema(c, 26)[i]), sig = ema(macd, 9), wr = c.map((v, i) => (-100 * (hh[i] - v)) / (hh[i] - ll[i] || 1));
-  const ao5 = sma(hl2, 5), ao34 = sma(hl2, 34); void ao;
+  const { adx, plus, minus } = dmi(b, 14, 14), hl2 = b.map((x) => (x.high + x.low) / 2);
+  const e26 = ema(c, 26), macd = ema(c, 12).map((v, i) => v - e26[i]), sig = ema(macd, 9), wr = c.map((v, i) => (-100 * (hh[i] - v)) / (hh[i] - ll[i] || 1)); // each average is computed once (it used to be recomputed for every bar)
+  const ao5 = sma(hl2, 5), ao34 = sma(hl2, 34);
   return c.map((_, i) => {
     if (i < 35) return N; let ms = 0, mn = 0; for (const m of mas) if (!Number.isNaN(m[i])) { ms += c[i] > m[i] ? 1 : c[i] < m[i] ? -1 : 0; mn++; }
     const o: number[] = [], a0 = ao5[i] - ao34[i], a1 = ao5[i - 1] - ao34[i - 1];

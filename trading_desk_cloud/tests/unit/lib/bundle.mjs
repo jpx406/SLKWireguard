@@ -3,13 +3,15 @@
 //   const [learn, exits] = await loadAll(["learn", "exits"]);  // several, one esbuild run
 // Every bundle is self-contained (its own copy of what it imports), so module-level state is not shared between them.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const OUT = join(process.env.TD_UNIT_TMP || join(tmpdir(), "trading-desk-unit"), String(process.pid));
+
+process.on("exit", () => { try { rmSync(OUT, { recursive: true, force: true }); } catch { /* temp files only */ } });
 
 export async function loadAll(names) {
   mkdirSync(OUT, { recursive: true });

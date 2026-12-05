@@ -29,12 +29,14 @@ PY
 echo "$SHIFT" > "$S/shift"
 rm -rf "$S/state"; : > "$S/pids"
 printf '%s\n' 'DEV_NO_AUTH="1"' 'ANTHROPIC_API_KEY="sk-ant-test"' "MARKET_DATA_BASE=\"http://127.0.0.1:$FEED\"" "DEV_ORIGIN=\"http://localhost:$PORT\"" "DEV_CLOCK_SHIFT_SEC=$SHIFT" > "$S/dev.vars"
-# setsid: each server is the leader of its own process group, so stop.sh can end it together with its children.
-cd "$S" && CLOCK_SHIFT=$SHIFT setsid nohup python3 "$A/tests/mock_yahoo.py" $FEED "$S/prices.json" > "$S/yahoo.out" 2>&1 &
-echo $! >> "$S/pids"
-cd "$A" && NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}" no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" setsid nohup "$A/node_modules/.bin/wrangler" dev --port $PORT --test-scheduled --log-level info \
-  --env-file "$S/dev.vars" --persist-to "$S/state" --show-interactive-dev-session=false > "$S/wrangler.log" 2>&1 &
-echo $! >> "$S/pids"
+# Each server is started as the leader of its own process group and its id is written down, so stop.sh can end exactly
+# these two (with their children) and nothing else.
+spawn() { python3 -c 'import subprocess, sys
+p = subprocess.Popen(sys.argv[2:], stdin=subprocess.DEVNULL, stdout=open(sys.argv[1], "w"), stderr=subprocess.STDOUT, start_new_session=True)
+print(p.pid)' "$@"; }
+(cd "$S" && CLOCK_SHIFT=$SHIFT spawn "$S/yahoo.out" python3 "$A/tests/mock_yahoo.py" $FEED "$S/prices.json") >> "$S/pids"
+(cd "$A" && NO_PROXY="127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}" no_proxy="127.0.0.1,localhost${no_proxy:+,$no_proxy}" spawn "$S/wrangler.log" "$A/node_modules/.bin/wrangler" dev --port $PORT --test-scheduled --log-level info \
+  --env-file "$S/dev.vars" --persist-to "$S/state" --show-interactive-dev-session=false) >> "$S/pids"
 for i in $(seq 1 90); do curl -s -m 3 "http://127.0.0.1:$PORT/api/me" | grep -q role && break; sleep 1; done
 ME=$(curl -s -m 5 "http://127.0.0.1:$PORT/api/me" | cut -c1-120)
 if ! echo "$ME" | grep -q role; then echo "The server did not come up. Last lines of $S/wrangler.log:" >&2; tail -20 "$S/wrangler.log" >&2; bash "$A/tests/stop.sh" >/dev/null 2>&1; exit 1; fi
