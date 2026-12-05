@@ -20,8 +20,9 @@
 .rp-h { margin: 0; font-size: 1rem; font-weight: 600; }
 .rp-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .rp-num { width: 110px; max-width: 100%; font-size: max(16px, 0.923rem); }
-button.rp-buy { background: var(--up); border-color: var(--up); color: #fff; font-weight: 600; min-width: 72px; }
-button.rp-sell { background: var(--down); border-color: var(--down); color: #fff; font-weight: 600; }
+/* Fixed fills so the white label keeps its contrast in both themes (5:1 and 6.5:1). */
+button.rp-buy { background: #15803d; border-color: #15803d; color: #fff; font-weight: 600; min-width: 72px; }
+button.rp-sell { background: #b91c1c; border-color: #b91c1c; color: #fff; font-weight: 600; }
 button.rp-buy:disabled, button.rp-sell:disabled, .rp-card button:disabled, .rp-transport button:disabled { opacity: .45; cursor: not-allowed; }
 .rp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .rp-kpi { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); min-width: 0; overflow-wrap: anywhere; }

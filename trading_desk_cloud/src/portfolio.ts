@@ -1,7 +1,8 @@
 // Portfolio-level test: one strategy on several symbols sharing one pot of (paper) money.
 // The strategy is run on each symbol by itself; its trades are then replayed in time order under shared capital and a
 // limit on how many positions may be open together. A trade is SKIPPED when the portfolio is full or there is not
-// enough cash for its stake, and the skips are counted. The result is compared with holding the same symbols in equal
+// enough cash for its stake (less than half of it; between half and a whole stake it is taken with the cash there is),
+// and the skips are counted. The result is compared with holding the same symbols in equal
 // parts, and the first 70% / last 30% of the period are reported separately for the whole portfolio, because a
 // portfolio total can hide a strategy that only worked on one symbol or in one stretch of time.
 // How ties are handled: when one position ends and another symbol's trade starts on the same bar, the order inside the
@@ -70,8 +71,11 @@ export function portfolioTest(idOrDef: string | Def, barsBySymbol: Record<string
       const prev = open.get(s.symbol); if (prev && prev.s.exit_time <= t) closeOut(s.symbol); // a reversal frees its own slot
       if (open.size >= maxC || open.has(s.symbol)) { skip(s, true); continue; }
       let committed = 0; for (const p of open.values()) committed += p.stake;
-      const stake = (cash + committed) * stakeShare; // a share of the money the account has made or kept so far
-      if (!(stake > 0) || stake > cash + 1e-9) { skip(s, false); continue; }
+      const want = (cash + committed) * stakeShare; // a share of the money the account has made or kept so far
+      // Earlier positions were sized when the account was a little bigger or smaller, so the cash left can be a bit
+      // under one full stake: the trade is then taken with the cash there is. Under half a stake counts as "cash is short".
+      if (!(want > 0) || cash < want * 0.5) { skip(s, false); continue; }
+      const stake = Math.min(want, cash);
       cash -= stake; if (cash < minCash) minCash = cash; open.set(s.symbol, { s, stake });
     }
     for (const [symbol, p] of [...open]) if (p.s.exit_time <= t) closeOut(symbol);
