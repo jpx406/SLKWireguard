@@ -275,7 +275,7 @@ async function scaleOut(db: D1Database, p: Position, price: number, cfg: DeskCon
   const crypto = isCrypto(p.symbol), half = crypto ? Math.floor((p.qty / 2) * 1e6) / 1e6 : Math.floor(p.qty / 2);
   const fee = half > 0 ? cfg.commission_per_share * half : 0, gain = half > 0 ? (price - p.entry) * half * sign(p.side) - fee : 0, rest = crypto ? Math.round((p.qty - half) * 1e6) / 1e6 : p.qty - half;
   const upd = await db.prepare("UPDATE paper_positions SET scaled = 1, qty = ?, stop = ?, realized = COALESCE(realized, 0) + ?, note = substr(COALESCE(note, '') || ?, 1, 300) WHERE id = ? AND status = 'open' AND COALESCE(scaled, 0) = 0")
-    .bind(rest, p.entry, gain, half > 0 ? ` · half off at +1R (${r2(price)}), stop to break-even` : " · +1R reached: stop to break-even", p.id).run();
+    .bind(rest, p.entry, gain, half > 0 ? ` · half off at +1R (${r2(price)}); the stop is now at break-even or better and trails the best price` : " · +1R reached: the stop is now at break-even or better and trails the best price", p.id).run();
   if (!upd.meta.changes) return;
   if (half > 0) await db.prepare("UPDATE paper_accounts SET cash = cash + ? WHERE user = ?").bind(half * p.entry + gain, p.user).run();
   p.scaled = 1; p.qty = rest; p.stop = p.entry; p.realized = (p.realized ?? 0) + gain;

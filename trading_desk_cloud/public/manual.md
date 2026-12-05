@@ -203,6 +203,27 @@ What the limits do, in plain terms:
 - **Briefs.** A routine health table (last success, cost, failures in 7 days) and a banner when a routine fails, is skipped or the API spend cap is hit. The Market Board says how old the scan on screen is.
 - **Wording.** Short positions read "Sold short at" and "Cover".
 
+### New tools (December 2026)
+
+**Replay (Lab).** Practise on a past day without touching your paper account. Pick a symbol and a day; the chart reveals one bar at a time (Play, Step, speed). Enter a stop and a target, then Buy or Sell short: the order fills at the next bar's open, exactly as the desk would. At the end you see your trades in R against simply buying at the open and selling at the close, and **What would the desk have done?** shows the trades the desk's own candle-signal rule would have taken that day and which filter would have blocked each. *Exam* mode only moves forward; *Review* mode lets you scrub freely. Finished exam sessions are kept in a table so you can see whether practice is improving.
+
+**Journal tags and review (Review).** Give each closed trade a *setup* tag (breakout, pullback…) and a *mistake* tag (chased, stop too tight, moved stop…). The Review block then shows results per tag, per source, per hour and per weekday, names your three most expensive mistakes, and counts untagged trades. The **chart** link on a trade opens it in Replay with the entry and exit marked.
+
+**Walk-forward and Portfolio (Lab › Strategies).** *Walk-forward* is a stricter test than the single in-sample / out-of-sample split: settings are chosen on one stretch of history and judged only on the stretch that follows, several times over. It says "holds up" only when the unseen parts have 30 or more trades, are positive, positive in most folds, not far below the tuned result, and beyond what chance explains. On pure random prices that verdict appears about 2% of the time. *Portfolio* runs one strategy across several symbols with shared money and a limit on positions held at once, against simply holding those symbols.
+
+**Nightly check (Lab › Strategies › Promoted).** Every evening each approved strategy is tested again on fresh prices. The admin switch "Run approved strategies automatically (paper)" lets the desk arm the paper auto-trader for those that still pass and pause the ones that fail, with the reason. It is off until you turn it on.
+
+**Alerts on your phone (Desk limits › Change › Alerts).** The desk can message you on Telegram (or call a web address) when an automatic order fills, a position closes, trading halts, a routine fails, the losing-streak guard pauses something, and with a summary after the close. Set it up once from your PC, then tick the events you want:
+
+```
+.\node_modules\.bin\wrangler.cmd secret put TELEGRAM_BOT_TOKEN
+.\node_modules\.bin\wrangler.cmd secret put TELEGRAM_CHAT_ID
+```
+
+**Alpaca paper mirror (Desk limits › Change).** Optional and off by default. When on, each automatic paper order that fills in the desk is also sent to your Alpaca *paper* account, and the desk shows the difference between its own fill and Alpaca's. The desk can only reach Alpaca's paper address; it cannot reach a live account. It needs Alpaca paper-trading keys.
+
+**Housekeeping.** Once a night the desk deletes old log rows (risk log, signal log, caches, long report texts). Your trades, orders, plans, journal and research are never deleted.
+
 ## 5. Quant Terminal
 
 **What it is.** A dense, always-dark terminal view of the same data, for people who like to see everything at once. It follows the selected symbol.

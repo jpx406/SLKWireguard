@@ -30,7 +30,7 @@ export type DeskConfig = {
   stop_slippage_pct: number;             // a stop fills this much worse than its price
   commission_per_share: number;
   max_bar_age_min: number;               // no automatic entry when the newest bar is older than this while the market trades
-  exit_model: "fixed" | "scale";         // scale = half off at +1R, stop to break-even, trail the rest by 1 × ATR
+  exit_model: "fixed" | "scale";         // scale = half off at +1R, stop to at least break-even, then trail the rest 1 × ATR of the 5-minute chart behind the best price
   copy_stop_atr: number; copy_min_rr: number; copy_hold_days: number; // insider / 13F plans are swing trades
   // --- alerts out of the app (src/alerts.ts) and the optional Alpaca PAPER mirror (src/broker.ts)
   alert_events: string[];                // which of ALERT_EVENTS are sent to Telegram / the webhook
@@ -58,6 +58,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
 
 export function sanitizeDesk(x: unknown, base: DeskConfig = DEFAULT_DESK): DeskConfig {
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, out = { ...base } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(out)) if (Array.isArray(v)) out[k] = [...v]; // never hand out the defaults' own arrays
   for (const [k, [lo, hi]] of Object.entries(B)) { const n = Number(o[k]); if (o[k] !== undefined && o[k] !== null && o[k] !== "" && Number.isFinite(n)) out[k] = Math.round(Math.min(hi, Math.max(lo, n)) * 1000) / 1000; }
   for (const k of ["kronos_gate", "crypto_autotrade", "broker_mirror"]) if (typeof o[k] === "boolean") out[k] = o[k];
   const list = (v: unknown, ok: (s: string) => boolean) => (Array.isArray(v) ? [...new Set(v.map((s) => String(s).trim()).filter(ok))].slice(0, 60) : null);

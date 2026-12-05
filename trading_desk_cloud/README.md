@@ -426,6 +426,19 @@ Active rules are enforced, not only suggested: every scan prompt starts with the
 
 **Shared pieces.** `public/ui.js` holds the screen helpers every page uses (sections, stat tiles, tables, SVG). `src/ta.ts` holds the one Wilder ATR used by the exit engine and the chart autopilot.
 
+## Tests
+
+`tests/` (see `tests/README.md`): `npm test` runs 130 logic tests in about a second with no server; `npm run test:e2e` starts a local server with a mock price feed, runs 71 end-to-end tests of the order engine, risk gate and exits plus the browser checks (every screen at three window sizes), and stops it. The test server keeps its own database and settings and does not touch `.dev.vars`.
+
+## Replay, journal review, strategy research, alerts, broker mirror, housekeeping
+
+- **Replay** (`src/replay.ts`, `public/replay.js`; `/api/replay/*`): a past day bar by bar with a practice account kept in the browser, the desk's candle-signal rule replayed for that day with the reason each trade would be blocked, and a history of practice sessions.
+- **Journal tags** (`src/sources.ts` `reviewOf`, `PUT /api/tradelog/tags`): setup and mistake tags per closed trade and statistics per tag, source, hour and weekday.
+- **Walk-forward** (`src/walkforward.ts`), **portfolio test** (`src/portfolio.ts`) and the **nightly check** of approved strategies (`src/nightly.ts`, run after the close; arms or pauses the paper auto-trader only when the admin switch is on and only for approved promotions).
+- **Alerts** (`src/alerts.ts`): an outbox written by the order engine and flushed by the minute job to Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` secrets) and/or a webhook (`ALERT_WEBHOOK_URL`). Events are chosen in the desk config.
+- **Alpaca paper mirror** (`src/broker.ts`, off by default): automatic fills are mirrored as bracket orders to `https://paper-api.alpaca.markets`. One function builds every URL and refuses any other host, so a live account cannot be reached. Scale-outs and stop moves are not mirrored; all desk accounts share the one Alpaca paper account.
+- **Housekeeping** (`src/housekeeping.ts`): nightly deletes with fixed retention; a guard refuses any statement that names the trade, order, plan, journal or research tables.
+
 ## Audit of 18 November 2026: what changed
 
 An audit of 251 closed paper trades and 257 replayed plans found that only the manual trades made money; every automatic path lost, for structural reasons. The fixes, by the audit's own numbering:

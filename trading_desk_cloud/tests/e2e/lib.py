@@ -5,7 +5,7 @@ request is the admin) and to nothing else. Prices come from tests/mock_yahoo.py,
 request: a test "moves the market" by rewriting that file. Bars are [minutes_ago, open, high, low, close], so they slide
 forward with the clock; to make bars count as "after" an order the tests move the order's last_checked back with SQL.
 """
-import glob, json, os, sqlite3, subprocess, tempfile, time, unittest, urllib.error, urllib.request
+import datetime, glob, json, os, sqlite3, subprocess, tempfile, time, unittest, urllib.error, urllib.request, zoneinfo
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 STATE = os.environ.get("TD_TEST_DIR") or os.path.join(os.environ.get("TMPDIR") or "/tmp", "trading-desk-test")
@@ -293,6 +293,10 @@ class DeskTest(unittest.TestCase):
     def setUpClass(cls):
         if not server_up():
             raise unittest.SkipTest(f"no test server at {BASE}: run `bash tests/start.sh` first (or `npm run test:e2e`)")
+        # The tests assume a regular session with room before the close (start.sh sets the clock to 10:30 New York).
+        d = datetime.datetime.fromtimestamp(now(), zoneinfo.ZoneInfo("America/New_York")); m = d.hour * 60 + d.minute
+        if d.weekday() > 4 or not (9 * 60 + 35 <= m <= 15 * 60):
+            raise RuntimeError(f"the test server's clock is {d:%a %H:%M} New York: the tests need a weekday between 09:35 and 15:00. Start it again with `bash tests/start.sh` (the clock restarts at 10:30).")
 
     def setUp(self):
         clean(self.settings)

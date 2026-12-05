@@ -166,7 +166,7 @@ class StopsAndScaleOut(DeskTest):
         self.assertEqual((p["status"], p["scaled"]), ("open", 1))
         self.assertEqual(p["qty"], 100); self.assertEqual(p["qty0"], 199)      # half of 199 is 99 sold, 100 kept
         self.assertAlmostEqual(p["realized"], 99 * 1.4, places=2)                # sold at +1R = 101.40
-        self.assertIn("half off at +1R (101.4), stop to break-even", p["note"])
+        self.assertIn("half off at +1R (101.4); the stop is now at break-even or better", p["note"])
         self.assertEqual(p["init_stop"], 98.6, "the starting stop is remembered for R")
         # break-even is the floor; from there the stop trails the best price by ATR / 11
         self.assertGreaterEqual(p["stop"], p["entry"])
