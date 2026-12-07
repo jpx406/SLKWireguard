@@ -88,6 +88,13 @@ The sections below describe every screen, including the ones swing mode hides.
 
 **Sessions (New York time).** Pre-market 07:00–09:30, regular 09:30–16:00, after-hours 16:00–20:00. Crypto trades all day, every day.
 
+**The overnight session (since 6 December 2026).** Nasdaq and NYSE Arca now also trade US stocks overnight, 21:00–04:00 New York, after a one-hour pause at 20:00. It runs Sunday to Thursday nights; there is none on Friday or Saturday night or on the evening before a holiday. **The desk does not trade it.** In those hours no paper order fills and no stop triggers, exactly as before, and Paper Trading says "OVERNIGHT SESSION" instead of "MARKET CLOSED". The reasons:
+- The exchanges accept only limit orders overnight and do not trigger stop orders, so a stop would not protect a real position there either.
+- Volume is thin, and the desk's price feeds deliver no overnight bars to fill against.
+- Nothing else moved: the official close is still 16:00, daily bars and the previous close use it, a swing trade is still counted in sessions, and an order placed after 20:00 still belongs to the next trading day (the exchanges date overnight trades the same way).
+
+What it changes for you: a stock can now move between 21:00 and 04:00 on news, so the price at 07:00 may already be far from the close. Stops and entries then fill at the first pre-market price, as with any gap. The pre-market and full scans are told to read the overnight high, low and volume together with the pre-market levels.
+
 **Completed bars only.** Candle signals and automatic entries only use bars that have finished, so nothing appears and then vanishes.
 
 ---

@@ -8,7 +8,7 @@ import { rangeAdjust, rangeFor, rangeRecord, type RangeStatus } from "./range";
 import { candles, isCrypto, latestPrice } from "./market";
 import { activeRules, ruleBlocks } from "./strategy";
 import { kellyRead, marketRegime, riskLog, type RegimeRead } from "./risk";
-import { clockNow, nyNow, isTradingDay, inSession, marketPhase, orderDay, sessionTimes, nextTradingDate } from "./briefs";
+import { clockNow, nyNow, isTradingDay, inSession, marketPhase, orderDay, sessionTimes, nextTradingDate, overnightSession, OVERNIGHT } from "./briefs";
 import { applyExit, dailyAtr, edgeStatus, exitPolicy, type ExitPolicy, type Horizon } from "./exits";
 import { scoreGate } from "./learn";
 import { isSwing } from "./deskcfg";
@@ -796,7 +796,7 @@ export async function summary(db: D1Database, user: string) {
       today_realized: today?.pnl ?? 0, today_trades: today?.trades ?? 0, win_rate: closedAll ? r2((wins / closedAll) * 100) : null, trades: closedAll,
     },
     settings: a.s, positions, orders, trades, daily, curve, ny_date: ny.date,
-    session: { phase: marketPhase(ny), ...sessionTimes(ny.date), next_day: orderDay(ny) },
+    session: { phase: marketPhase(ny), ...sessionTimes(ny.date), next_day: orderDay(ny), overnight: overnightSession(ny), overnight_start: OVERNIGHT.start, overnight_end: OVERNIGHT.end },
   };
 }
 

@@ -63,6 +63,7 @@ Every pick must also carry "edge" (one sentence: why this should work and who is
 A pick may carry "sources": [{"type":"insider|congress|fund|social|copytrader","who":"name","action":"buy|sell","date":"YYYY-MM-DD","size":"$1.2M","note":"3 insiders in 10 days"}] when it comes from following other traders.
 Rank picks best first (max 10), one entry per symbol, sizes within /workspace/trader/config.json.`;
 
+const OVERNIGHT_TEXT = "US stocks also trade overnight now (21:00 to 04:00 New York, Sunday to Thursday nights, on Nasdaq and NYSE Arca), so news after yesterday's close may already be in the price: read the overnight session's high, low and volume together with the pre-market levels, and trust a move less when it was made on thin overnight volume. The official close is still 16:00 and the previous close is that price.";
 export const SLOTS: Slot[] = [
   { id: "fullscan", label: "Full market scan (all skills)", et: "08:15", defaultOn: true, prompt:
     `Run my COMPLETE pipeline now, using EVERY one of my trader-* skills in a sensible order, over the WHOLE US market (not only my watchlist):
@@ -72,9 +73,9 @@ export const SLOTS: Slot[] = [
 4. For each candidate: catalyst and news, SEC filings and halts, float/liquidity, key levels (premarket high/low, previous day high/low/close, VWAP), and a setup with entry, stop, targets and exit plan.
 5. Risk: size every plan with my risk skill and the limits in /workspace/trader/config.json; drop anything that breaks a rule (and list it under "avoid").
 6. Merge everything into ONE de-duplicated list ranked by quality (score 0-100), mixing longs and shorts and different sectors so it represents the whole market, not just a few names.
-Report which skills you ran and whether each one worked. Then a short written briefing, then the JSON.` },
+Report which skills you ran and whether each one worked. Then a short written briefing, then the JSON.\n${OVERNIGHT_TEXT}` },
   { id: "premarket", label: "Pre-market scan", et: "08:00", defaultOn: false, prompt:
-    `Run my full PRE-MARKET routine now with my trader-* skills: market regime (index futures, VIX, yields, dollar), economic calendar and earnings today, top pre-market gappers and unusual volume with their catalysts (news, filings, halts), and key levels for SPY and QQQ. Then give a ranked list of the best day-trade candidates for today with a complete plan for each (entry trigger, stop, targets in R, size within the limits in /workspace/trader/config.json). Skip names that break my rules and say why.` },
+    `Run my full PRE-MARKET routine now with my trader-* skills: market regime (index futures, VIX, yields, dollar), economic calendar and earnings today, top pre-market gappers and unusual volume with their catalysts (news, filings, halts), and key levels for SPY and QQQ. Then give a ranked list of the best day-trade candidates for today with a complete plan for each (entry trigger, stop, targets in R, size within the limits in /workspace/trader/config.json). Skip names that break my rules and say why. ${OVERNIGHT_TEXT}` },
   { id: "preopen", label: "Final pre-open plan", et: "09:10", defaultOn: true, prompt:
     `It is 20 minutes before the US open. Use my trader-* skills to refresh the pre-market picture: update pre-market highs and lows, volume and news for today's best candidates, drop any that faded, add new movers, and give the final ranked game plan for the open with exact triggers, stops, targets and sizes per /workspace/trader/config.json.` },
   { id: "open", label: "Opening range update", et: "09:50", defaultOn: true, prompt:
@@ -133,7 +134,8 @@ export const isTradingDay = (ny = nyNow()) => !["Sat", "Sun"].includes(ny.weekda
 const EARLY_CLOSES = new Set(["2026-11-27", "2026-12-24", "2027-11-26"]);
 export const CALENDAR = { holidays: [...HOLIDAYS], early_closes: [...EARLY_CLOSES] };
 
-/** Trading sessions (minutes after New York midnight): pre-market from 07:00, open 09:30, close 16:00, after-hours to 20:00. */
+/** Trading sessions (minutes after New York midnight): pre-market from 07:00, open 09:30, close 16:00, after-hours to 20:00.
+ *  The exchanges' own pre-market starts at 04:00; the desk starts at 07:00, when there is enough volume to fill against. */
 export function sessionTimes(date: string) {
   const early = EARLY_CLOSES.has(date);
   return { pre: 420, open: 570, close: early ? 780 : 960, postEnd: early ? 1020 : 1200 };
@@ -145,6 +147,22 @@ export function marketPhase(ny = nyNow()): Phase {
   return m < t.pre ? "closed" : m < t.open ? "pre" : m < t.close ? "regular" : m < t.postEnd ? "post" : "closed";
 }
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// The overnight session (Nasdaq Night Session, NYSE Arca Overnight Session), live since Sunday 2026-12-06:
+// 21:00 to 04:00 New York, after a pause from 20:00 to 21:00. It opens only on an evening whose next calendar day is
+// a trading day, so there is none on Friday or Saturday night or on the eve of a holiday; Sunday night has one.
+// Its trades carry the next day's trade date, only limit orders are accepted, and the official close stays 16:00.
+// THE DESK DOES NOT TRADE IT: marketPhase stays "closed" in these hours, so no order fills and no stop triggers
+// (exchanges do not trigger stop orders overnight either), and its bars are left out of every calculation
+// (inSession). The data feeds the desk uses deliver no overnight bars. This function only says that the exchanges
+// are trading, for the screens and the prompts.
+export const OVERNIGHT = { start: 21 * 60, end: 4 * 60, since: "2026-12-06" };
+export function overnightSession(ny = nyNow()): boolean {
+  if (ny.date < OVERNIGHT.since) return false;
+  if (ny.minutes < OVERNIGHT.end) return isTradingDay(ny);
+  if (ny.minutes < OVERNIGHT.start) return false;
+  const d = new Date(`${ny.date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1);
+  return isTradingDay({ date: d.toISOString().slice(0, 10), weekday: WD[d.getUTCDay()], minutes: 0 });
+}
 /** First trading date strictly after `date` (YYYY-MM-DD). */
 export function nextTradingDate(date: string): string {
   const d = new Date(`${date}T12:00:00Z`);

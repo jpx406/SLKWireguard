@@ -214,13 +214,14 @@ function accountsBoard(rows, current) {
 /** One line on which session is trading now and what that means for orders. */
 function sessionNote(ss) {
   const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const hours = ss ? `Pre-market ${hm(ss.pre)}–${hm(ss.open)} · Regular ${hm(ss.open)}–${hm(ss.close)} · After-hours ${hm(ss.close)}–${hm(ss.postEnd)} New York` : "";
+  const hours = ss ? `Pre-market ${hm(ss.pre)}–${hm(ss.open)} · Regular ${hm(ss.open)}–${hm(ss.close)} · After-hours ${hm(ss.close)}–${hm(ss.postEnd)} New York${ss.overnight_start ? ` · Overnight ${hm(ss.overnight_start)}–${hm(ss.overnight_end)} on the exchanges (not traded by the desk)` : ""}` : "";
   const phase = ss?.phase ?? "closed";
   const txt = {
     pre: "PRE-MARKET: orders fill on extended-hours trades.",
     regular: "REGULAR SESSION.",
     post: "AFTER-HOURS: orders fill on extended-hours trades.",
-    closed: `MARKET CLOSED: new orders work from the next session (${ss?.next_day ?? "next trading day"}, 07:00 pre-market).`,
+    closed: ss?.overnight ? `OVERNIGHT SESSION on the exchanges (${hm(ss.overnight_start)}–${hm(ss.overnight_end)} New York). The desk does not trade it: nothing fills and no stop triggers until ${ss?.next_day ?? "the next trading day"}, 07:00 pre-market.`
+      : `MARKET CLOSED: new orders work from the next session (${ss?.next_day ?? "next trading day"}, 07:00 pre-market).`,
   }[phase];
   const n = el("div", `session-note ${phase}`); n.append(el("b", null, txt), el("span", "dim", ` ${hours}`)); return n;
 }

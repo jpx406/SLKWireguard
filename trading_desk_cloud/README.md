@@ -167,6 +167,7 @@ Open the **Paper trading** tab in the center area. Every user has their own simu
 * A position closes automatically when its stop-loss or take-profit is touched. If one bar touches both, it counts as the stop (the conservative assumption).
 * **Extended hours are automatic:** orders trade on the official schedule, with no setting to turn on.
   * Pre-market runs 07:00–09:30 New York, the regular session 09:30–16:00, and after-hours 16:00–20:00.
+  * **Overnight session (exchanges, since 2026-12-06):** Nasdaq and NYSE Arca trade 21:00–04:00 New York, Sunday to Thursday nights (none on Friday or Saturday night or on the eve of a holiday), limit orders only, with the next day's trade date. The desk does not trade it: `marketPhase` stays `closed`, `inSession` leaves those bars out, nothing fills and no stop triggers. `overnightSession()` in `src/briefs.ts` only tells the screens and the scan prompts that the exchanges are open. The official close, daily bars, `orderDay` and the session count of a swing hold are unchanged. Checked on 2026-12-07: Yahoo's chart feed returned no bars between 20:00 and 04:00 for the first session, and its trading periods still start at 04:00.
   * On NYSE early-close days the regular session ends at 13:00 and after-hours at 17:00. Holidays are closed.
   * Stops and targets are watched in every session.
   * The Paper trading tab shows which session is live.
