@@ -266,10 +266,21 @@ for (const st of STATIONS) {
   const lamp = new THREE.PointLight(col, 0, 7, 2); lamp.position.set(0, 1.7, 0.2); g.add(lamp);
   // the platform behind the belt and the workers on it
   const n = st.workers.length, person = st.kind === "agent" || st.kind === "multi", span = Math.min(st.w - 0.4, (n - 1) * (person ? 0.68 : 1.2)), figs = [];
-  box(Math.max(st.w, span + 1.2), GAL, 1.4, mat(0x1a2740, { roughness: 0.7 }), 0, GAL / 2, GAL_Z, g); box(Math.max(st.w, span + 1.2) + 0.04, 0.05, 0.05, stripM, 0, GAL, GAL_Z + 0.7, g);
-  for (let i = 0; i < n; i++) { const f = figure(st.kind, col, i + st.x | 0); f.scale.setScalar(person ? 1.6 : 1.8); f.position.set(n === 1 ? 0 : -span / 2 + (span * i) / (n - 1), GAL, GAL_Z); f.userData.baseX = f.position.x; g.add(f); figs.push(f); }
+  // The debate room is a real room: two camps facing each other across the floor (the bull's on the left, the bear's
+  // on the right, each with two analysts behind) and the bench at the back (trader, manager on a podium, risk desk).
+  const room = st.id === "deep" ? { w: st.w + 1.0, d: 2.7, zc: GAL_Z - 0.55, at: [[-2.0, 0.6], [2.0, 0.6], [-2.65, -0.3], [2.65, -0.3], [-0.8, 0.8], [0.8, 0.8], [-1.05, -0.85], [1.05, -0.85], [0, -0.8]] } : null;
+  const pw = room ? room.w : Math.max(st.w, span + 1.2), pd = room ? room.d : 1.4, pz = room ? room.zc : GAL_Z;
+  box(pw, GAL, pd, mat(0x1a2740, { roughness: 0.7 }), 0, GAL / 2, pz, g); box(pw + 0.04, 0.05, 0.05, stripM, 0, GAL, pz + pd / 2, g);
+  if (room) { // each camp's half of the floor, the line between them and the manager's podium
+    box(pw / 2 - 0.1, 0.02, pd - 0.1, mat(0x12382c, { emissive: HEX.qc, emissiveIntensity: 0.07, roughness: 0.8 }), -pw / 4, GAL + 0.01, pz, g);
+    box(pw / 2 - 0.1, 0.02, pd - 0.1, mat(0x3a1a1c, { emissive: HEX.stop, emissiveIntensity: 0.07, roughness: 0.8 }), pw / 4, GAL + 0.01, pz, g);
+    box(0.05, 0.03, pd - 0.1, stripM, 0, GAL + 0.02, pz, g); box(0.9, 0.36, 0.7, mat(0x2c3b58, { metalness: 0.4, roughness: 0.4 }), 0, GAL + 0.18, pz - 0.8, g); }
+  for (let i = 0; i < n; i++) { const f = figure(st.kind, room && i === 4 ? HEX.qc : room && i === 5 ? HEX.stop : col, i + st.x | 0), u = f.userData; f.scale.setScalar(person ? 1.6 : 1.8);
+    if (room) { const [x, dz] = room.at[i]; u.baseX = x; u.baseZ = pz + dz; u.baseY = GAL + (i === 8 ? 0.36 : 0); u.baseRy = dz < -0.5 ? 0 : Math.atan2(-x, 1.6); f.rotation.y = u.baseRy; }
+    else { u.baseX = n === 1 ? 0 : -span / 2 + (span * i) / (n - 1); u.baseZ = GAL_Z; u.baseY = GAL; u.baseRy = 0; }
+    f.position.set(u.baseX, u.baseY, u.baseZ); g.add(f); figs.push(f); }
   if (st.id === "deep") { // the glass room around the debate
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(st.w + 1.0, 1.9, 1.4), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.1, roughness: 0.1, metalness: 0.2, depthWrite: false })); glass.position.set(0, GAL + 0.95, GAL_Z); g.add(glass);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(room.w, 2.2, room.d), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.1, roughness: 0.1, metalness: 0.2, depthWrite: false })); glass.position.set(0, GAL + 1.1, room.zc); g.add(glass);
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.55 })); edges.position.copy(glass.position); g.add(edges); }
   // a pusher and a bin for a station that can stop a crate
   let pusher = null;
@@ -302,7 +313,7 @@ for (const st of STATIONS.slice(0, LAST)) box(0.09, 0.04, QCP.z + 2.25, lineM, s
 // ---------------------------------------------------------------- labels over the scene
 const labels = [];
 function addLabel(st, pos) { const b = document.createElement("button"); b.type = "button"; b.className = "lbl"; const n = document.createElement("b"); n.textContent = st.name; const s = document.createElement("span"); s.textContent = st.badge; s.style.color = HUDCOL[st.kind]; b.append(n, s); b.onclick = () => select(st.id); b.setAttribute("aria-label", `${st.name}: show what happens here`); hud.append(b); labels.push({ el: b, pos }); lblOf[st.id] = b; }
-for (const st of STATIONS) addLabel(st, new THREE.Vector3(st.x, GAL + 2.3, GAL_Z));
+for (const st of STATIONS) addLabel(st, new THREE.Vector3(st.x, GAL + (st.id === "deep" ? 2.75 : 2.3), st.id === "deep" ? GAL_Z - 1.2 : GAL_Z));
 addLabel(QC, new THREE.Vector3(QCP.x, 3.6, QCP.z));
 const binLabels = {};
 for (const st of STATIONS) if (st.stopP > 0) { const d = document.createElement("div"); d.className = "bin"; d.textContent = "0 stopped"; hud.append(d); binLabels[st.id] = d; labels.push({ el: d, pos: new THREE.Vector3(st.x, 0, BIN_Z + 1.4) }); }
@@ -351,7 +362,7 @@ function debateScript(stop) { const a = pick(DEB.analyst), o = pick(DEB.open), r
     [7, stop ? "Too much event risk for a 20-day hold." : "Half size until the record is in."], [8, stop ? "Rating: Hold. Off the line." : pick(["Rating: Buy. Send it on.", "Rating: Overweight. Go."])]]; }
 const chat = document.createElement("div"); chat.className = "chat"; chat.hidden = true; chat.setAttribute("aria-hidden", "true");
 const chatH = document.createElement("div"); chatH.className = "chat-h"; const chatL = document.createElement("ol"); chat.append(chatH, chatL); hud.append(chat);
-const chatPos = new THREE.Vector3(STATIONS.find((x) => x.id === "deep").x + 0.7, GAL + 3.3, GAL_Z); let chatFor = null, chatN = 0, chatHide = 0;
+const chatPos = new THREE.Vector3(STATIONS.find((x) => x.id === "deep").x + 0.7, GAL + 3.9, GAL_Z - 1.2); let chatFor = null, chatN = 0, chatHide = 0;
 function chatOpen(c) { chatFor = c; chatN = 0; chatL.textContent = ""; chatH.textContent = ""; const a = document.createElement("span"); a.textContent = "Debate room · live"; const b = document.createElement("b"); b.textContent = c.tk; chatH.append(a, b); chat.hidden = false; chatHide = 0; }
 function chatSay(role, text) { const li = document.createElement("li"); li.className = role === 4 ? "bull" : role === 5 ? "bear" : role === 8 ? "boss" : ""; const w = document.createElement("b"); w.textContent = DEB_ROLE[role]; li.append(w, text); chatL.append(li); while (chatL.children.length > 4) chatL.firstChild.remove(); }
 const SLOTS = []; for (const y of [0.74, 1.64, 2.54]) for (const dx of [-1.05, 0, 1.05]) SLOTS.push(new THREE.Vector3(STATIONS[LAST].x + dx, y + CR.h / 2, RACK_Z));
@@ -389,18 +400,19 @@ function step(dt) {
     if (st.id === "deep") { // who is speaking comes from the script; the bull and the bear square up when it is their turn
       if (chatFor && chatFor.phase === "work") { line = Math.min(chatFor.script.length - 1, Math.floor(((t - chatFor.start) / st.ms) * chatFor.script.length)); while (chatN <= line) { chatSay(chatFor.script[chatN][0], chatFor.script[chatN][1]); chatN++; } act = chatFor.script[line][0]; fight = act === 4 || act === 5; }
       else { act = -1; if (chatHide && t >= chatHide) { chat.hidden = true; chatHide = 0; } }
-      const k = Math.min(1, dt / 110), bx = s.figs[4].userData.baseX, rx = s.figs[5].userData.baseX, sx = act >= 0 ? s.figs[act].userData.baseX : 0;
+      const k = Math.min(1, dt / 110), bx = s.figs[4].userData.baseX, rx = s.figs[5].userData.baseX, sp = act >= 0 ? s.figs[act].userData : null;
       s.figs.forEach((f, i) => { const u = f.userData, me = i === act, duel = fight && (i === 4 || i === 5), toward = i === 4 ? 1 : -1;
-        let ry = 0, rz = 0, x = u.baseX, aR = -0.25, aL = -0.25;
-        if (act >= 0 && !me) ry = Math.max(-1, Math.min(1, (sx - u.baseX) * 0.9));
-        if (duel) { ry = toward * 1.25; if (me) { x += toward * 0.13 * Math.abs(Math.sin(t / 120)); rz = -toward * 0.1; aR = -2.3 + Math.sin(t / 70) * 0.55; aL = -2.3 + Math.cos(t / 70) * 0.55; } else { x += Math.sin(t / 38) * 0.018 - toward * 0.05; rz = toward * 0.13; aR = aL = -1.0; } }
+        let ry = u.baseRy, rz = 0, x = u.baseX, aR = -0.25, aL = -0.25;
+        if (sp && !me) ry = Math.atan2(sp.baseX - u.baseX, sp.baseZ - u.baseZ + 1.2); // everyone looks at the speaker
+        else if (me && i !== 4 && i !== 5) ry = Math.atan2(-u.baseX, 2.2);
+        if (duel) { ry = toward * 1.3; if (me) { x += toward * 0.3 * Math.abs(Math.sin(t / 120)); rz = -toward * 0.1; aR = -2.3 + Math.sin(t / 70) * 0.55; aL = -2.3 + Math.cos(t / 70) * 0.55; } else { x += Math.sin(t / 38) * 0.018 - toward * 0.05; rz = toward * 0.13; aR = aL = -1.0; } }
         else if (me) { aR = -1.9 + Math.sin(t / 95) * 0.45; aL = i === 8 ? -1.9 + Math.cos(t / 95) * 0.45 : -0.5; }
         else if (fight) { aR = aL = -0.25 + Math.max(0, Math.sin(t / 160 + i)) * -0.5; } // the others fidget while the two argue
         f.rotation.y += (ry - f.rotation.y) * k; f.rotation.z += (rz - f.rotation.z) * k; f.position.x += (x - f.position.x) * Math.min(1, dt / 60);
         u.armR.rotation.x += (aR - u.armR.rotation.x) * k; u.armL.rotation.x += (aL - u.armL.rotation.x) * k;
-        f.position.y = GAL + (me ? Math.abs(Math.sin(t / (duel ? 85 : 130))) * (duel ? 0.11 : 0.06) : 0);
+        f.position.y = u.baseY + (me ? Math.abs(Math.sin(t / (duel ? 85 : 130))) * (duel ? 0.11 : 0.06) : 0);
         u.m.emissiveIntensity += ((me ? u.on : duel ? 0.3 : u.idle) - u.m.emissiveIntensity) * k; });
-      s.sparks.forEach((m, i) => { m.visible = fight; if (!fight) return; const ph = (t / 420 + i / s.sparks.length) % 1, a = (i / s.sparks.length) * Math.PI * 2 + t / 600; m.position.set((bx + rx) / 2 + Math.cos(a) * ph * 0.5, GAL + 1.25 + Math.sin(a) * ph * 0.5, GAL_Z + 0.25); m.scale.setScalar(1.3 * (1 - ph)); m.rotation.z = a; });
+      s.sparks.forEach((m, i) => { m.visible = fight; if (!fight) return; const ph = (t / 420 + i / s.sparks.length) % 1, a = (i / s.sparks.length) * Math.PI * 2 + t / 600; m.position.set((bx + rx) / 2 + Math.cos(a) * ph * 0.5, GAL + 1.25 + Math.sin(a) * ph * 0.5, s.figs[4].userData.baseZ + 0.1); m.scale.setScalar(1.3 * (1 - ph)); m.rotation.z = a; });
     } else
     s.figs.forEach((f, i) => { const u = f.userData, tgt = i === act ? u.on : u.idle; u.m.emissiveIntensity += (tgt - u.m.emissiveIntensity) * Math.min(1, dt / 120); if (u.person) { f.position.y = GAL + (i === act ? Math.abs(Math.sin(t / 130)) * 0.06 : 0); u.armR.rotation.x += ((i === act ? -1.5 + Math.sin(t / 110) * 0.35 : -0.25) - u.armR.rotation.x) * Math.min(1, dt / 140); } });
     if (s.pusher) { const f = (t - s.push) / 600; s.pusher.position.z = -0.85 + (s.push && f < 1 ? Math.sin(f * Math.PI) * 1.2 : 0); } }
