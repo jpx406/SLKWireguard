@@ -96,7 +96,7 @@ The sections below describe every screen, including the ones swing mode hides.
 
 | Group | Screens | The question it answers |
 |---|---|---|
-| **Home** | Invest, Dashboard | What should I do today, and how is the account doing? |
+| **Home** | Invest, Dashboard, How it works | What should I do today, and how is the account doing? |
 | **Ideas** | Market Board, Winners, Deep Analysis, Research, Options Flow | Where do trade ideas come from? |
 | **Trade** | Auto Trader, Paper Trading | What is the desk trading, and what do I hold? |
 | **Charts** | Chart, Monitor, Crypto | What is the price doing? |
@@ -182,6 +182,8 @@ The **Cleanest now** chip is the market radar: every symbol ranked by liquidity,
 ---
 
 ## 4. Dashboard
+
+**How it works** (Home, third tab) is an animated 3D picture of the desk as a factory. Each crate is one stock idea. It rides a conveyor from the swing scan to the paper account, and each station can push it off the line: the range gauge, the red-flag check, the debate room and the risk gate. People in hard hats are Claude agents following skills; monitors are statistical models; server cabinets are plain code with fixed rules. Click a station label to read what it does. Drag to look around; Pause, Speed and Restart shift are above the picture. It is a simulation with example tickers and made-up stop rates, not your desk's record: the real figures are on Deep Analysis, Kronos and Performance.
 
 **What it is.** The overview. Use it at the start and end of the day.
 

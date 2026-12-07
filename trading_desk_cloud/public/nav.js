@@ -9,14 +9,14 @@
      Review  results and the journal
    Every screen keeps its id, so navigate("paper") and all existing links work unchanged. */
 const NAV_GROUPS = [
-  { id: "home", label: "Home", sections: ["invest", "dashboard"] },
+  { id: "home", label: "Home", sections: ["invest", "dashboard", "factory"] },
   { id: "ideas", label: "Ideas", sections: ["board", "winners", "deep", "thesis", "flow"] },
   { id: "trade", label: "Trade", sections: ["master", "paper"] },
   { id: "charts", label: "Charts", sections: ["chart", "monitor", "crypto"] },
   { id: "lab", label: "Lab", sections: ["replay", "strat", "ml", "kronos", "quant"] },
   { id: "review", label: "Review", sections: ["learn", "journal"] },
 ];
-const NAV_LABELS = { invest: "Invest", dashboard: "Dashboard", board: "Market Board", winners: "Winners", deep: "Deep Analysis", thesis: "Research", flow: "Options Flow", master: "Auto Trader", paper: "Paper Trading",
+const NAV_LABELS = { invest: "Invest", dashboard: "Dashboard", factory: "How it works", board: "Market Board", winners: "Winners", deep: "Deep Analysis", thesis: "Research", flow: "Options Flow", master: "Auto Trader", paper: "Paper Trading",
   chart: "Chart", monitor: "Monitor", crypto: "Crypto", replay: "Replay", strat: "Strategies", ml: "ML Signals", kronos: "Kronos", quant: "Quant & Pairs", learn: "Performance", journal: "Journal" };
 const NAV_ICONS = { home: '<path d="M3 11 12 3l9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>', ideas: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.800 1-2.500A6 6 0 0 0 12 3z"/>',
   trade: '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="3"/>', charts: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/>',

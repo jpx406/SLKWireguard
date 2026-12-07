@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How the desk works · JP97 Trading Desk</title>
+<!-- The desk as a factory: an animated 3D picture of how a swing idea passes through the agents, models and rules.
+     Shown inside the app (Home, How it works) in a frame, and it also opens on its own. Example tickers only: it reads no desk data. -->
+<script>try { var a = localStorage.getItem("td.appearance"); if (a === "light" || a === "dark") document.documentElement.dataset.theme = a; } catch (e) {}</script>
+<meta name="color-scheme" content="dark light">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<style>
+/* Layout: a 3D factory floor on a dark stage (the stage is a lit scene, so it stays dark in both themes), station
+   buttons under it, then two columns: what the selected station does, and the shift log. */
+:root {
+  --bg: #eef1f5; --ink: #121a24; --muted: #566575; --line: #cdd6df; --panel: #ffffff; --accent: #2463d6;
+  --agent: #2463d6; --multi: #6b46c9; --model: #0b8a8a; --code: #4a5968; --ok: #17874a; --stop: #cf3f2c;
+  /* the stage: one fixed night-shift look */
+  --stage-a: #101a2b; --stage-b: #05080f; --stage-ink: #eaf1fb; --stage-muted: #9fb0c6; --stage-chip: rgba(10, 16, 28, .72); --stage-line: rgba(160, 185, 220, .28);
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif; --body: "Inter", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0a0f16; --ink: #e6edf5; --muted: #94a5b7; --line: #263341; --panel: #121a24; --accent: #6c9cff;
+  --agent: #6c9cff; --multi: #a98bf5; --model: #3fc4c4; --code: #9aa9b8; --ok: #3fc27f; --stop: #ff7a66; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0a0f16; --ink: #e6edf5; --muted: #94a5b7; --line: #263341; --panel: #121a24; --accent: #6c9cff;
+  --agent: #6c9cff; --multi: #a98bf5; --model: #3fc4c4; --code: #9aa9b8; --ok: #3fc27f; --stop: #ff7a66; color-scheme: dark }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1280px; margin: 0 auto; padding-block: 20px 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 18px; }
+header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px; }
+h1 { font-family: var(--display); font-weight: 700; font-size: clamp(1.7rem, 3.6vw, 2.5rem); line-height: 1.08; margin: 0; letter-spacing: -0.015em; text-wrap: balance; }
+.lede { margin: 8px 0 0; color: var(--muted); max-width: 60ch; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 16px; min-height: 38px; cursor: pointer; }
+button:hover { border-color: var(--ink); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.stage { position: relative; border-radius: 16px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, var(--stage-a), var(--stage-b)); aspect-ratio: 16 / 7.4; max-width: 100%; box-shadow: 0 24px 60px -30px rgba(5, 10, 20, .7); }
+@media (max-width: 700px) { .stage { aspect-ratio: 4 / 3.9; } }
+.stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.hud { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.lbl { position: absolute; transform: translate(-50%, -100%); padding: 5px 10px 6px; border-radius: 8px; background: var(--stage-chip); border: 1px solid var(--stage-line); color: var(--stage-ink); text-align: center; white-space: nowrap; pointer-events: auto; cursor: pointer; font: inherit; min-height: 0; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.lbl:hover { border-color: var(--stage-ink); }
+.lbl.on { border-color: var(--stage-ink); box-shadow: 0 0 0 1px var(--stage-ink); }
+.lbl b { display: block; font-family: var(--display); font-size: 0.86rem; font-weight: 700; line-height: 1.15; }
+.lbl span { display: block; font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.09em; margin-top: 1px; }
+.bin { position: absolute; transform: translate(-50%, 0); font-family: var(--mono); font-size: 0.66rem; color: var(--stage-muted); white-space: nowrap; }
+.tally { position: absolute; left: 16px; top: 14px; display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.tally div { background: var(--stage-chip); border: 1px solid var(--stage-line); border-radius: 10px; padding: 7px 12px; color: var(--stage-muted); font-size: 0.72rem; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.tally b { display: block; font-family: var(--display); font-size: 1.25rem; line-height: 1.1; color: var(--stage-ink); font-variant-numeric: tabular-nums; }
+.hint { position: absolute; right: 16px; bottom: 12px; font-size: 0.72rem; color: var(--stage-muted); }
+.fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--stage-ink); padding: 24px; text-align: center; }
+@media (max-width: 700px) { .lbl span, .hint { display: none; } .lbl b { font-size: 0.7rem; } .lbl { padding: 3px 7px 4px; } .tally { top: auto; bottom: 10px; } .bin { display: none; } .tally div { padding: 5px 9px; } .tally b { font-size: 1rem; } }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 0.86rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+.picker { display: flex; flex-wrap: wrap; gap: 8px; }
+.picker button { display: inline-flex; align-items: center; gap: 8px; }
+.picker i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.foot { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+@media (max-width: 820px) { .foot { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; min-width: 0; }
+.card h2 { font-family: var(--display); font-size: 1.25rem; margin: 0 0 2px; }
+.kind { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.card p { margin: 10px 0 0; max-width: 65ch; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 14px 0 0; font-size: 0.9rem; }
+dt { color: var(--muted); } dd { margin: 0; }
+.log { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.86rem; min-height: 190px; }
+.log li { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; }
+.log .tk { font-family: var(--mono); font-weight: 600; }
+.log .ok { color: var(--ok); } .log .no { color: var(--stop); }
+.note { color: var(--muted); font-size: 0.84rem; margin: 0; max-width: 80ch; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>How a swing trade is made</h1>
+      <p class="lede">The desk as a factory. Each crate is one stock idea. It rides the line from the scan to the paper account, and most are pushed off on the way.</p>
+    </div>
+    <div class="controls">
+      <button id="play" type="button" aria-pressed="true">Pause</button>
+      <button id="speed" type="button" aria-label="Speed">Speed 1×</button>
+      <button id="reset" type="button">Restart shift</button>
+    </div>
+  </header>
+
+  <div class="stage" id="stage">
+    <canvas id="gl" role="img" aria-label="A 3D factory line. Crates travel on a conveyor through six machines; a crate that fails a check is pushed off into the bin in front of that machine."></canvas>
+    <div class="hud" id="hud">
+      <div class="tally"><div><b id="nIn">0</b>ideas scanned</div><div><b id="nStop">0</b>pushed off the line</div><div><b id="nOut">0</b>paper trades opened</div></div>
+      <div class="hint" id="hint">Drag to look around</div>
+    </div>
+  </div>
+
+  <div class="legend" aria-label="Who works at a station">
+    <span><i style="background:var(--agent)"></i>Agent following skills: Claude in a sandbox, working from written procedures</span>
+    <span><i style="background:var(--multi)"></i>Team of agents that argue with each other</span>
+    <span><i style="background:var(--model)"></i>Statistical model, no language AI</span>
+    <span><i style="background:var(--code)"></i>Plain code: fixed rules</span>
+  </div>
+
+  <div class="picker" id="picker" role="tablist" aria-label="Stations"></div>
+
+  <div class="foot">
+    <section class="card" id="detail" aria-live="polite"></section>
+    <section class="card"><h2>Shift log</h2><ul class="log" id="log"></ul></section>
+  </div>
+  <p class="note">A simulation with example tickers. The share of crates pushed off at each station is illustrative, chosen so every outcome shows up; it is not your desk's record. The real figures are on the Deep Analysis, Kronos and Performance screens.</p>
+</div>
+
+<script src="/vendor/three-0.128.0.min.js"></script>
+<script src="/vendor/three-OrbitControls-0.128.0.js"></script>
+<script>
+(() => {
+const STATIONS = [
+  { id: "scan", x: -13, w: 3.4, name: "Intake", kind: "agent", badge: "AGENT + SKILLS", workers: ["reads the market", "finds setups", "writes the plan"], ms: 0, stopP: 0,
+    title: "Intake: the swing scan", who: "One Claude agent in its sandbox, following the trader skills",
+    text: "After the close the agent runs the swing routine. A skill is a written procedure: how to read the market, how to find a setup on daily and weekly bars, how to write a plan with an entry, a stop and a target. The agent is the worker who follows it. What comes out is a handful of swing picks, each a crate on the line.",
+    facts: [["When", "16:40 New York, once per trading day"], ["Output", "Swing plans: entry, stop, target, score"], ["Can it stop a trade?", "No. It only proposes."]] },
+  { id: "range", x: -8, w: 3, name: "Range gauge", kind: "model", badge: "MODEL", workers: ["built-in model", "Kronos"], ms: 800, stopP: 0.05,
+    reasons: ["target out of reach in 20 sessions"],
+    title: "Range gauge: how far can it move?", who: "Two statistical models: the free built-in one and Kronos",
+    text: "Each pick is measured, not judged. The models estimate how far the price is likely to travel in 20 sessions. The built-in model measures every pick; Kronos measures the first three. A model's range may act only after 30 of its forecasts have been scored, and Kronos only while it beats the built-in one.",
+    facts: [["May do", "Widen the stop up to 1.5 times; skip a target with under 2% chance"], ["Never does", "Say which way the price will go"], ["Writes down", "Chance of reaching the target and of touching the stop"]] },
+  { id: "flag", x: -3.4, w: 3, name: "Red-flag check", kind: "agent", badge: "AGENT", workers: ["searches", "checks date and source", "reports"], ms: 1200, stopP: 0.2,
+    reasons: ["earnings in 3 days", "new share offering", "guidance cut last week", "open delisting notice"],
+    title: "Red-flag check: the inspector", who: "One short agent session for the whole scan",
+    text: "The agent searches for dated, sourced facts that make a multi-day trade a bad idea: earnings within 7 days, a new share offering, a guidance cut, a legal or regulatory blow, a halt, a going-concern warning. The agent only gathers facts. The veto rule is code, so a flag without a date and a source does not count.",
+    facts: [["Can it stop a trade?", "Yes, and that is all it can do"], ["Not a flag", "Analyst downgrades, ordinary bad news"], ["If it fails", "Picks continue without it; the risk log says so"]] },
+  { id: "deep", x: 2.4, w: 5.6, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 2700, stopP: 0.45,
+    reasons: ["manager rated Hold", "trader did not say Buy", "manager rated Underweight", "summary and report disagree"],
+    title: "Debate room: Deep Analysis", who: "TradingAgents: nine roles played by agents in the sandbox",
+    text: "Four analysts write reports on the market, the news, the fundamentals and the sentiment. A bull and a bear argue over them for two rounds. A trader proposes an action, the risk desk comments, and a manager gives the rating. The pick stays on the line only if the manager says Buy or Overweight and the trader says Buy.",
+    facts: [["Cost", "About fifteen model calls per stock; up to 5 stocks per scan"], ["Fresh for", "3 days, and only within 7% of the price it was made at"], ["Size", "Half until 20 ratings have been checked against SPY"]] },
+  { id: "gate", x: 8.2, w: 3, name: "Risk gate", kind: "code", badge: "CODE", workers: ["limits", "stop and target", "size"], ms: 800, stopP: 0.15,
+    reasons: ["5 positions already open", "daily loss halt", "risk too small after the position cap", "second entry on this symbol today"],
+    title: "Risk gate: the order engine", who: "Plain code. No AI decides here.",
+    text: "Fixed rules check every order: entries per day, positions open at once, the daily and weekly loss halts, the kill switch. The stop is set at least 2 × daily ATR from the entry, the target at least 3 times the risk, and the position is sized from the money at risk.",
+    facts: [["Limits", "10 entries a day, 5 open at once, 2 per symbol"], ["Halts", "Day down 1% or week down 3% of equity"], ["Manual orders", "Never blocked by the gate"]] },
+  { id: "paper", x: 13, w: 3.2, name: "Paper account", kind: "code", badge: "CODE", workers: ["waits for entry", "holds", "exits"], ms: 0, stopP: 0,
+    title: "Paper account: the warehouse", who: "Plain code, simulated fills",
+    text: "The order waits for its entry price. Once filled, the position is held for up to 20 sessions with its stop and its target. Paper money only: the desk never sends a real order.",
+    facts: [["Exit", "Stop, target, or the 20-session time limit"], ["Overnight", "Positions stay open; nothing is closed at the bell"], ["Record", "Every trade is logged in R and tagged in the journal"]] },
+];
+const QC = { id: "qc", name: "Quality control", kind: "qc", badge: "SCORECARDS",
+  title: "Quality control: the scorecards", who: "Plain code, run every day",
+  text: "Every station is graded on what happened afterwards. Ratings are compared with SPY. Picks the gate let through are compared with picks it stopped. Range bands are compared with where the price really went. The grades travel back along the green line on the floor: a station without a good record trades at half size or loses its vote.",
+  facts: [["Deep Analysis", "Full size only when its ratings clearly beat SPY"], ["The gate itself", "Verdict after 20 picks let through and 20 stopped"], ["Range models", "Used only after 30 scored forecasts"]] };
+const ALL = [...STATIONS, QC];
+const CSSVAR = { agent: "var(--agent)", multi: "var(--multi)", model: "var(--model)", code: "var(--code)", qc: "var(--ok)" };
+const HEX = { agent: 0x4f8cff, multi: 0xa78bfa, model: 0x2dd4bf, code: 0x9fb0c6, qc: 0x34d399, stop: 0xff6b57, hazard: 0xfbbf24 };
+const HUDCOL = { agent: "#8fb6ff", multi: "#c4b0ff", model: "#6fe3d6", code: "#b9c7d8", qc: "#6ee7b0" };
+const TICKERS = ["NVDA", "AAPL", "MSFT", "AMD", "COST", "CAT", "JPM", "LLY", "UBER", "NFLX", "ORCL", "DE", "V", "HD", "CRM", "GE", "PANW", "ABNB", "TSM", "WMT"];
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- the station cards and the log (work without 3D)
+const picker = $("picker"), detail = $("detail"), lblOf = {};
+for (const st of ALL) { const b = document.createElement("button"); b.type = "button"; b.id = `tab-${st.id}`; b.setAttribute("role", "tab"); const i = document.createElement("i"); i.style.background = CSSVAR[st.kind]; b.append(i, st.name); b.onclick = () => select(st.id); picker.append(b); }
+function select(id) {
+  const st = ALL.find((s) => s.id === id); detail.textContent = "";
+  for (const s of ALL) { const b = $(`tab-${s.id}`); b.setAttribute("aria-selected", String(s.id === id)); b.setAttribute("aria-pressed", String(s.id === id)); if (lblOf[s.id]) lblOf[s.id].classList.toggle("on", s.id === id); }
+  const k = document.createElement("div"); k.className = "kind"; k.style.color = CSSVAR[st.kind]; k.textContent = st.who;
+  const h = document.createElement("h2"); h.textContent = st.title; const p = document.createElement("p"); p.textContent = st.text;
+  const dl = document.createElement("dl"); for (const [a, b] of st.facts) { const dt = document.createElement("dt"); dt.textContent = a; const dd = document.createElement("dd"); dd.textContent = b; dl.append(dt, dd); }
+  detail.append(h, k, p, dl);
+}
+function log(tk, ok, text) { const ul = $("log"), li = document.createElement("li"); const a = document.createElement("span"); a.className = "tk"; a.textContent = tk; const b = document.createElement("span"); b.className = ok ? "ok" : "no"; b.textContent = text; li.append(a, b); ul.prepend(li); while (ul.children.length > 7) ul.lastChild.remove(); }
+select("scan");
+
+const stage = $("stage"), canvas = $("gl"), hud = $("hud");
+let renderer = null;
+try { if (!window.THREE) throw new Error("no three"); renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch (e) { renderer = null; }
+if (!renderer) { const f = document.createElement("div"); f.className = "fallback"; f.textContent = "The 3D view could not start in this browser. The station cards below explain each step."; stage.append(f); $("hint").hidden = true; return; }
+
+// ---------------------------------------------------------------- the scene
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
+const scene = new THREE.Scene(); scene.fog = new THREE.Fog(new THREE.Color(0x0a1220).convertSRGBToLinear(), 40, 95);
+const camera = new THREE.PerspectiveCamera(36, 2, 0.1, 200);
+const BELT_Y = 1, CR = { w: 1.0, h: 0.62, d: 0.9 }, CRATE_Y = BELT_Y + CR.h / 2 + 0.02, BIN_Z = 3.4, X0 = -16, X1 = 15.2;
+scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x232c40, 0.8));
+const sun = new THREE.DirectionalLight(0xfff4e6, 1.8); sun.position.set(-8, 22, 14); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 16, bottom: -16, near: 1, far: 60 }); sun.shadow.bias = -0.0004; scene.add(sun);
+const rim = new THREE.DirectionalLight(0x6c9cff, 1.3); rim.position.set(14, 8, -16); scene.add(rim);
+const lin = (m) => { if (m && !m.userData.lin) { m.userData.lin = 1; if (m.color) m.color.convertSRGBToLinear(); if (m.emissive && !m.emissiveMap) m.emissive.convertSRGBToLinear(); } return m; };
+const linAll = (o) => o.traverse((k) => { if (Array.isArray(k.material)) k.material.forEach(lin); else lin(k.material); });
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.25, ...o });
+const box = (w, h, d, m, x, y, z, parent = scene) => { const e = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); e.position.set(x, y, z); e.castShadow = true; e.receiveShadow = true; parent.add(e); return e; };
+// floor
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(140, 90), mat(0x101828, { roughness: 0.85, metalness: 0.1 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const grid = new THREE.GridHelper(120, 60, 0x1c2a44, 0x1c2a44); grid.position.y = 0.01; grid.material.transparent = true; grid.material.opacity = 0.55; scene.add(grid);
+// the belt: a frame, a dark running surface and moving yellow markers
+const steel = mat(0x4a5a74, { metalness: 0.6, roughness: 0.35 }), dark = mat(0x0b111c, { roughness: 0.8 });
+box(X1 - X0 + 0.6, 0.18, 1.7, steel, (X0 + X1) / 2, BELT_Y - 0.14, 0);
+box(X1 - X0 + 0.4, 0.06, 1.34, dark, (X0 + X1) / 2, BELT_Y - 0.02, 0);
+for (let x = X0 + 1; x < X1; x += 3) { box(0.14, BELT_Y - 0.2, 0.14, steel, x, (BELT_Y - 0.2) / 2, 0.72); box(0.14, BELT_Y - 0.2, 0.14, steel, x, (BELT_Y - 0.2) / 2, -0.72); }
+const marks = []; const markM = new THREE.MeshStandardMaterial({ color: HEX.hazard, emissive: HEX.hazard, emissiveIntensity: 0.35, roughness: 0.6 });
+for (let x = X0; x < X1; x += 1.3) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.1), markM); m.position.set(x, BELT_Y + 0.02, 0.56); scene.add(m); const n = m.clone(); n.position.z = -0.56; scene.add(n); marks.push(m, n); }
+
+// machines: a portal over the belt, with its workers standing behind it
+const S3 = {}, GAL = 1.45, GAL_Z = -2.35, RACK_Z = 3.2;
+const SKIN = [0xf1c7a3, 0xc98f62, 0x8a5a3c, 0xe3b08a, 0x6f4630], cyl = (r1, r2, h, m, x, y, z, g) => { const e = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, 16), m); e.position.set(x, y, z); g.add(e); return e; };
+function screenTex(kind, css) { const c = document.createElement("canvas"); c.width = 128; c.height = 80; const x = c.getContext("2d"); x.fillStyle = "#04080f"; x.fillRect(0, 0, 128, 80); x.strokeStyle = css; x.fillStyle = css; x.lineWidth = 4; x.lineJoin = "round";
+  if (kind === "model") { x.globalAlpha = 0.3; x.beginPath(); x.moveTo(8, 50); x.lineTo(60, 44); x.lineTo(120, 12); x.lineTo(120, 70); x.lineTo(60, 52); x.closePath(); x.fill(); x.globalAlpha = 1; x.beginPath(); [[8, 50], [24, 42], [38, 54], [52, 40], [66, 46], [84, 36], [100, 42], [120, 34]].forEach(([u, v], i) => (i ? x.lineTo(u, v) : x.moveTo(u, v))); x.stroke(); }
+  else { [[10, 44], [18, 70], [10, 30], [18, 58], [10, 50]].forEach(([u, w], i) => x.fillRect(u, 10 + i * 13, w, 6)); }
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
+function figure(kind, col, i) { // an agent is a person in a vest and a hard hat; a model or plain code is a computer
+  const g = new THREE.Group(), css = "#" + col.toString(16).padStart(6, "0");
+  if (kind === "agent" || kind === "multi") {
+    const vest = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0, roughness: 0.85, metalness: 0 }), legs = mat(0x1c2535, { roughness: 0.8, metalness: 0 }), skin = mat(SKIN[i % SKIN.length], { roughness: 0.7, metalness: 0 }), hat = mat(HEX.hazard, { roughness: 0.4, metalness: 0.05 });
+    cyl(0.055, 0.05, 0.4, legs, -0.075, 0.2, 0, g); cyl(0.055, 0.05, 0.4, legs, 0.075, 0.2, 0, g);
+    cyl(0.16, 0.13, 0.4, vest, 0, 0.6, 0, g); cyl(0.05, 0.04, 0.08, skin, 0, 0.83, 0, g);
+    const armL = cyl(0.045, 0.04, 0.36, vest, -0.2, 0.6, 0.03, g), armR = cyl(0.045, 0.04, 0.36, vest, 0.2, 0.6, 0.03, g); armL.rotation.z = -0.18; armR.rotation.z = 0.18; armL.rotation.x = armR.rotation.x = -0.25;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 20, 16), skin); head.position.y = 0.95; g.add(head);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), hat); dome.position.y = 0.975; g.add(dome); cyl(0.155, 0.155, 0.018, hat, 0, 0.98, 0.03, g);
+    g.userData = { m: vest, idle: 0, on: 0.85, person: true, armR };
+  } else {
+    const body = mat(0x1a2333, { roughness: 0.45, metalness: 0.5 }), scr = new THREE.MeshStandardMaterial({ color: 0x05080f, emissive: 0xffffff, emissiveMap: screenTex(kind, css), emissiveIntensity: 0.5, roughness: 0.25 });
+    if (kind === "model") { // a workstation: desk, tower and a monitor showing the forecast band
+      box(0.74, 0.04, 0.4, body, 0, 0.42, 0, g); for (const sx of [-0.33, 0.33]) box(0.04, 0.42, 0.34, body, sx, 0.21, 0, g);
+      box(0.14, 0.36, 0.32, body, 0.26, 0.2, 0, g); box(0.06, 0.12, 0.06, body, 0, 0.5, -0.08, g); box(0.56, 0.36, 0.035, body, 0, 0.74, -0.08, g);
+      const e = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), scr); e.position.set(0, 0.74, -0.06); g.add(e); box(0.34, 0.015, 0.12, body, 0, 0.45, 0.1, g);
+    } else { // a server cabinet running fixed rules, with a small terminal
+      box(0.46, 0.98, 0.42, body, 0, 0.49, 0, g);
+      const e = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.21), scr); e.position.set(0, 0.76, 0.212); g.add(e);
+      const led = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.9 }); for (const y of [0.52, 0.4, 0.28, 0.16]) { box(0.34, 0.07, 0.01, mat(0x0c121d, { roughness: 0.6 }), 0, y, 0.212, g); for (const dx of [-0.12, -0.07]) box(0.025, 0.025, 0.012, led, dx, y, 0.218, g); }
+    }
+    g.userData = { m: scr, idle: 0.45, on: 1.7, person: false };
+  }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); return g;
+}
+for (const st of STATIONS) {
+  const col = HEX[st.kind], g = new THREE.Group(); g.position.x = st.x; scene.add(g);
+  const shell = mat(0x2c3b58, { metalness: 0.55, roughness: 0.3 });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(0.22, 1.9, 0.22, steel, sx * (st.w / 2 - 0.11), 0.95, sz * 0.86, g);
+  box(st.w, 0.55, 1.96, shell, 0, 2.05, 0, g);
+  const stripM = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6, roughness: 0.4 });
+  box(st.w + 0.02, 0.06, 0.06, stripM, 0, 2.34, 0.96, g); box(st.w + 0.02, 0.06, 0.06, stripM, 0, 2.34, -0.96, g);
+  box(st.w * 0.5, 0.14, 0.04, stripM, 0, 2.05, 1.0, g);
+  // the scanning light under the housing
+  const coneM = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.7, 0.76, 28, 1, true), coneM); cone.position.y = 1.4; g.add(cone);
+  const lamp = new THREE.PointLight(col, 0, 7, 2); lamp.position.set(0, 1.7, 0.2); g.add(lamp);
+  // the platform behind the belt and the workers on it
+  const n = st.workers.length, person = st.kind === "agent" || st.kind === "multi", span = Math.min(st.w - 0.4, (n - 1) * (person ? 0.68 : 1.2)), figs = [];
+  box(Math.max(st.w, span + 1.2), GAL, 1.4, mat(0x1a2740, { roughness: 0.7 }), 0, GAL / 2, GAL_Z, g); box(Math.max(st.w, span + 1.2) + 0.04, 0.05, 0.05, stripM, 0, GAL, GAL_Z + 0.7, g);
+  for (let i = 0; i < n; i++) { const f = figure(st.kind, col, i + st.x | 0); f.scale.setScalar(person ? 1.6 : 1.8); f.position.set(n === 1 ? 0 : -span / 2 + (span * i) / (n - 1), GAL, GAL_Z); g.add(f); figs.push(f); }
+  if (st.id === "deep") { // the glass room around the debate
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(st.w + 1.0, 1.9, 1.4), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.1, roughness: 0.1, metalness: 0.2, depthWrite: false })); glass.position.set(0, GAL + 0.95, GAL_Z); g.add(glass);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.55 })); edges.position.copy(glass.position); g.add(edges); }
+  // a pusher and a bin for a station that can stop a crate
+  let pusher = null;
+  if (st.stopP > 0) {
+    pusher = box(0.9, 0.5, 0.16, mat(HEX.stop, { emissive: HEX.stop, emissiveIntensity: 0.25 }), 0, BELT_Y + 0.32, -0.85, g);
+    const chute = box(1.25, 0.06, 2.1, steel, 0, BELT_Y - 0.5, 1.9, g); chute.rotation.x = 0.42;
+    const binM = mat(0x241317, { emissive: HEX.stop, emissiveIntensity: 0.12, roughness: 0.7 });
+    box(1.7, 0.08, 1.5, binM, 0, 0.05, BIN_Z, g); box(1.7, 0.8, 0.08, binM, 0, 0.42, BIN_Z + 0.75, g); box(1.7, 0.8, 0.08, binM, 0, 0.42, BIN_Z - 0.75, g); box(0.08, 0.8, 1.5, binM, -0.85, 0.42, BIN_Z, g); box(0.08, 0.8, 1.5, binM, 0.85, 0.42, BIN_Z, g);
+  }
+  if (st.id === "paper") { // warehouse rack behind the end of the line
+    const rackM = mat(0x24324a, { metalness: 0.6, roughness: 0.4 });
+    for (const dx of [-1.6, 0, 1.6]) box(0.12, 3.0, 0.12, rackM, dx, 1.5, RACK_Z, g);
+    for (const y of [0.7, 1.6, 2.5]) box(3.4, 0.08, 1.1, rackM, 0, y, RACK_Z, g);
+  }
+  S3[st.id] = { g, stripM, coneM, lamp, figs, pusher, busy: 0, push: 0 };
+}
+// quality control: a tower with a turning ring, and the feedback line on the floor
+const QCP = new THREE.Vector3(5.3, 0, 6.9), qcG = new THREE.Group(); qcG.position.copy(QCP); scene.add(qcG);
+box(2.6, 0.3, 2.6, mat(0x13241f, { roughness: 0.6 }), 0, 0.15, 0, qcG);
+const qcM = new THREE.MeshStandardMaterial({ color: 0x1b3a31, emissive: HEX.qc, emissiveIntensity: 0.35, roughness: 0.35, metalness: 0.4 });
+const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 2.4, 28), qcM); tower.position.y = 1.5; tower.castShadow = true; qcG.add(tower);
+const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 12, 64), new THREE.MeshStandardMaterial({ color: HEX.qc, emissive: HEX.qc, emissiveIntensity: 0.9 })); ring.position.y = 2.2; ring.rotation.x = Math.PI / 2.3; qcG.add(ring);
+const qcLight = new THREE.PointLight(HEX.qc, 0.9, 9, 2); qcLight.position.set(0, 2.6, 0); qcG.add(qcLight);
+const lineM = new THREE.MeshStandardMaterial({ color: HEX.qc, emissive: HEX.qc, emissiveIntensity: 0.6, transparent: true, opacity: 0.55 });
+box(6.4 + 13, 0.04, 0.09, lineM, (6.4 - 13) / 2, 0.04, QCP.z);
+for (const st of STATIONS.slice(0, 5)) box(0.09, 0.04, QCP.z + 2.25, lineM, st.x - st.w / 2 - 0.35, 0.04, (QCP.z - 2.25) / 2);
+
+// ---------------------------------------------------------------- labels over the scene
+const labels = [];
+function addLabel(st, pos) { const b = document.createElement("button"); b.type = "button"; b.className = "lbl"; const n = document.createElement("b"); n.textContent = st.name; const s = document.createElement("span"); s.textContent = st.badge; s.style.color = HUDCOL[st.kind]; b.append(n, s); b.onclick = () => select(st.id); b.setAttribute("aria-label", `${st.name}: show what happens here`); hud.append(b); labels.push({ el: b, pos }); lblOf[st.id] = b; }
+for (const st of STATIONS) addLabel(st, new THREE.Vector3(st.x, GAL + 2.3, GAL_Z));
+addLabel(QC, new THREE.Vector3(QCP.x, 3.6, QCP.z));
+const binLabels = {};
+for (const st of STATIONS) if (st.stopP > 0) { const d = document.createElement("div"); d.className = "bin"; d.textContent = "0 stopped"; hud.append(d); binLabels[st.id] = d; labels.push({ el: d, pos: new THREE.Vector3(st.x, 0, BIN_Z + 1.4) }); }
+linAll(scene);
+select("scan");
+
+// ---------------------------------------------------------------- camera
+const controls = THREE.OrbitControls ? new THREE.OrbitControls(camera, canvas) : null, TARGET = new THREE.Vector3(0, 1.5, 1.5);
+if (controls) { controls.target.copy(TARGET); controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enableZoom = false; controls.enablePan = false; controls.minPolarAngle = 0.55; controls.maxPolarAngle = 1.38; controls.minAzimuthAngle = -0.9; controls.maxAzimuthAngle = 0.9;
+  if (matchMedia("(pointer: coarse)").matches) { controls.enabled = false; $("hint").hidden = true; canvas.style.touchAction = "pan-y"; } }
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let userMoved = false, narrow = false; if (controls) controls.addEventListener("start", () => { userMoved = true; $("hint").hidden = true; });
+function fit() {
+  const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  // far enough back that the whole line (about 34 units long) fits the width
+  narrow = w < 560 && !reduce; TARGET.y = narrow ? 2.9 : 1.5; const half = narrow ? 8.2 : 17.2, vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect), dist = half / Math.tan(hfov / 2);
+  const dir = new THREE.Vector3(0.05, 0.62, 1).normalize(); camera.position.copy(TARGET).addScaledVector(dir, dist); camera.far = dist * 4; camera.updateProjectionMatrix(); camera.lookAt(TARGET); if (controls) controls.update(); userMoved = false;
+}
+new ResizeObserver(fit).observe(stage); fit();
+
+// ---------------------------------------------------------------- crates and the shift
+const crateGeo = new THREE.BoxGeometry(CR.w, CR.h, CR.d);
+function crateMats(tk) { const c = document.createElement("canvas"); c.width = 256; c.height = 160; const x = c.getContext("2d");
+  x.fillStyle = "#c98f4e"; x.fillRect(0, 0, 256, 160); x.strokeStyle = "rgba(60,34,8,.55)"; x.lineWidth = 10; x.strokeRect(5, 5, 246, 150); x.lineWidth = 2; for (const y of [54, 106]) { x.beginPath(); x.moveTo(0, y); x.lineTo(256, y); x.stroke(); }
+  x.fillStyle = "#2a1705"; x.font = "700 62px 'IBM Plex Mono', ui-monospace, monospace"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(tk, 128, 84);
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
+  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, transparent: true }), plain = new THREE.MeshStandardMaterial({ color: 0xb57f41, roughness: 0.8, transparent: true });
+  return { list: [plain, plain, face, plain, face, plain], tex }; }
+let crates = [], orbs = [], shelf = [], t = 0, last = 0, running = true, speed = 1, nextSpawn = 0, nextGrade = 2500, seq = 0, counts = { in: 0, stop: 0, out: 0 }, stopBy = {};
+function spawn(next = 1, x = STATIONS[0].x) { const tk = TICKERS[seq++ % TICKERS.length], m = crateMats(tk), mesh = new THREE.Mesh(crateGeo, m.list); mesh.castShadow = true; mesh.position.set(x, CRATE_Y, 0); linAll(mesh); scene.add(mesh);
+  const c = { tk, mesh, m, next, phase: "move", until: 0, start: 0 }; crates.push(c); counts.in++; return c; }
+function kill(c) { scene.remove(c.mesh); c.m.tex.dispose(); for (const k of new Set(c.m.list)) k.dispose(); c.dead = true; }
+function orb(from, to, col, ms) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshBasicMaterial({ color: col })); m.position.copy(from); linAll(m); scene.add(m); orbs.push({ m, from: from.clone(), to: to.clone(), t0: t, ms }); }
+function tally() { $("nIn").textContent = counts.in; $("nStop").textContent = counts.stop; $("nOut").textContent = counts.out; for (const id in binLabels) binLabels[id].textContent = `${stopBy[id] || 0} stopped`; }
+const SLOTS = []; for (const y of [0.74, 1.64, 2.54]) for (const dx of [-1.05, 0, 1.05]) SLOTS.push(new THREE.Vector3(STATIONS[5].x + dx, y + CR.h / 2, RACK_Z));
+function step(dt) {
+  t += dt;
+  if (t >= nextSpawn) { const c = spawn(); log(c.tk, true, "picked by the swing scan"); nextSpawn = t + 2600; S3.scan.pulse = t + 700; }
+  if (t >= nextGrade) { const st = STATIONS[Math.floor(Math.random() * 5)]; orb(new THREE.Vector3(QCP.x, 0.3, QCP.z), new THREE.Vector3(st.x - st.w / 2 - 0.35, 0.3, QCP.z), HEX.qc, 1200); nextGrade = t + 1500; }
+  for (const c of crates) {
+    const p = c.mesh.position;
+    if (c.phase === "move") { const st = STATIONS[c.next], tx = st.id === "paper" ? st.x - 0.4 : st.x; p.x = Math.min(tx, p.x + 0.0026 * dt);
+      if (p.x >= tx) { if (st.id === "paper") { if (shelf.length >= SLOTS.length) { const old = shelf.shift(); const win = Math.random() < 0.5; orb(old.mesh.position, new THREE.Vector3(QCP.x, 2.2, QCP.z), win ? HEX.qc : HEX.stop, 1100); kill(old); shelf.forEach((s, i) => { s.slot = i; }); }
+          c.phase = "shelve"; c.slot = shelf.length; shelf.push(c); c.from = p.clone(); c.start = t; counts.out++; log(c.tk, true, "order placed on the paper account"); S3.paper.pulse = t + 900; }
+        else { c.phase = "work"; c.start = t; c.until = t + st.ms; S3[st.id].busy++; } } }
+    else if (c.phase === "work") { const st = STATIONS[c.next];
+      if (t >= c.until) { S3[st.id].busy--;
+        if (Math.random() < st.stopP) { c.phase = "push"; c.start = t; S3[st.id].push = t; counts.stop++; stopBy[st.id] = (stopBy[st.id] || 0) + 1; log(c.tk, false, `${st.name}: ${st.reasons[Math.floor(Math.random() * st.reasons.length)]}`); }
+        else { c.phase = "move"; c.next++; if (st.id === "deep") log(c.tk, true, "debate agrees: manager Buy, trader Buy"); } } }
+    else if (c.phase === "push") { const f = (t - c.start) / 1500; // off the belt, down the chute, into the bin
+      if (f < 0.25) p.z = (f / 0.25) * 0.9; else if (f < 0.75) { const k = (f - 0.25) / 0.5; p.z = 0.9 + k * (BIN_Z - 0.9); p.y = CRATE_Y - k * k * (CRATE_Y - 0.42); c.mesh.rotation.x = k * 0.5; }
+      else { const k = Math.min(1, (f - 0.75) / 0.25); for (const m of c.m.list) m.opacity = 1 - k; if (k >= 1) kill(c); } }
+    else if (c.phase === "shelve") { const k = Math.min(1, (t - c.start) / 900), e = k * k * (3 - 2 * k), to = SLOTS[c.slot]; p.lerpVectors(c.from, to, e); p.y += Math.sin(k * Math.PI) * 1.4; if (k >= 1) { c.phase = "stored"; } }
+    else if (c.phase === "stored") { p.lerp(SLOTS[c.slot], 0.12); }
+  }
+  crates = crates.filter((c) => !c.dead);
+  for (const o of orbs) { const k = Math.min(1, (t - o.t0) / o.ms); o.m.position.lerpVectors(o.from, o.to, k); if (o.to.y > 1) o.m.position.y += Math.sin(k * Math.PI) * 2; if (k >= 1) { scene.remove(o.m); o.m.material.dispose(); o.m.geometry.dispose(); o.dead = true; } }
+  orbs = orbs.filter((o) => !o.dead);
+  // machines: light, scanning cone, the worker whose turn it is, the pusher
+  for (const st of STATIONS) { const s = S3[st.id], on = s.busy > 0 || (s.pulse && t < s.pulse), a = on ? 1 : 0;
+    s.cur = (s.cur ?? 0) + (a - (s.cur ?? 0)) * Math.min(1, dt / 160);
+    s.stripM.emissiveIntensity = 0.6 + s.cur * 1.1; s.coneM.opacity = s.cur * 0.2; s.lamp.intensity = s.cur * 1.6;
+    let act = -1; if (s.busy > 0) { const c = crates.find((k) => k.phase === "work" && STATIONS[k.next] === st); if (c) act = Math.floor(Math.min(0.999, (t - c.start) / st.ms) * st.workers.length); } else if (on) act = Math.floor((t / 240) % st.workers.length);
+    s.figs.forEach((f, i) => { const u = f.userData, tgt = i === act ? u.on : u.idle; u.m.emissiveIntensity += (tgt - u.m.emissiveIntensity) * Math.min(1, dt / 120); if (u.person) { f.position.y = GAL + (i === act ? Math.abs(Math.sin(t / 130)) * 0.06 : 0); u.armR.rotation.x += ((i === act ? -1.5 + Math.sin(t / 110) * 0.35 : -0.25) - u.armR.rotation.x) * Math.min(1, dt / 140); } });
+    if (s.pusher) { const f = (t - s.push) / 600; s.pusher.position.z = -0.85 + (s.push && f < 1 ? Math.sin(f * Math.PI) * 1.2 : 0); } }
+  for (const m of marks) { m.position.x += 0.0026 * dt; if (m.position.x > X1) m.position.x -= X1 - X0; }
+  ring.rotation.z += dt * 0.0012; tally();
+}
+function draw() {
+  if (controls) controls.update();
+  renderer.render(scene, camera);
+  const w = stage.clientWidth, h = stage.clientHeight, v = new THREE.Vector3();
+  for (const l of labels) { v.copy(l.pos).project(camera); const vis = v.z < 1 && v.x > -1.15 && v.x < 1.15; l.el.hidden = !vis; if (vis) { l.el.style.left = `${((v.x * 0.5 + 0.5) * w).toFixed(1)}px`; l.el.style.top = `${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px`; } }
+}
+function frame(now) { const dt = Math.min(60, now - last); last = now; if (running) { step(dt * speed); if (!userMoved && !reduce) { const px = narrow ? Math.sin(now / 6500) * 10.5 : 0; camera.position.x += px - TARGET.x; TARGET.x = px; const a = narrow ? 0 : Math.sin(now / 9000) * 0.1, d = camera.position.distanceTo(TARGET), y = camera.position.y - TARGET.y, r = Math.sqrt(Math.max(0.01, d * d - y * y)); camera.position.set(TARGET.x + Math.sin(a + 0.05) * r, camera.position.y, TARGET.z + Math.cos(a + 0.05) * r); camera.lookAt(TARGET); } }
+  draw(); requestAnimationFrame(frame); }
+function setRun(on) { running = on; $("play").textContent = on ? "Pause" : "Play"; $("play").setAttribute("aria-pressed", String(on)); }
+function reset() { for (const c of crates) kill(c); crates = []; shelf = []; for (const o of orbs) scene.remove(o.m); orbs = []; t = 0; seq = 0; counts = { in: 0, stop: 0, out: 0 }; stopBy = {}; for (const id in S3) { S3[id].busy = 0; S3[id].push = 0; S3[id].pulse = 0; }
+  $("log").textContent = "";
+  // a floor already at work: crates on the way to each machine and a few positions on the rack
+  for (let i = 4; i >= 1; i--) spawn(i, STATIONS[i].x - STATIONS[i].w / 2 - 0.9 - i * 0.15);
+  for (let i = 0; i < 3; i++) { const c = spawn(5, 0); c.phase = "stored"; c.slot = i; c.mesh.position.copy(SLOTS[i]); shelf.push(c); counts.out++; }
+  nextSpawn = 900; nextGrade = 1500; tally(); }
+$("play").onclick = () => setRun(!running);
+$("speed").onclick = (e) => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; e.currentTarget.textContent = `Speed ${speed}×`; };
+$("reset").onclick = () => { reset(); setRun(true); };
+reset(); if (reduce) setRun(false);
+last = performance.now(); requestAnimationFrame(frame);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) last = performance.now(); });
+})();
+</script>
+</body>
+</html>

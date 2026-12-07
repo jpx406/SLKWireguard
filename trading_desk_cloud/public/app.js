@@ -407,7 +407,7 @@ async function refreshQuotes(only) {
    One set of sections. Mac (wide): the sidebar picks the main section and the inspector shows Briefs, Copilot or
    Position Size beside it. iPad (medium): the sidebar lists every section and one shows at a time.
    iPhone (compact): a tab bar (Watchlist, Chart, Board, Paper, More). */
-const MAIN_SECTIONS = ["dashboard", "invest", "master", "quant", "chart", "board", "paper", "monitor", "winners", "deep", "strat", "ml", "flow", "thesis", "kronos", "crypto", "learn", "journal", "replay", "more"];
+const MAIN_SECTIONS = ["dashboard", "invest", "factory", "master", "quant", "chart", "board", "paper", "monitor", "winners", "deep", "strat", "ml", "flow", "thesis", "kronos", "crypto", "learn", "journal", "replay", "more"];
 const INSP_SECTIONS = ["briefs", "copilot", "risk"];
 state.live = { last: 0, prev: {}, source: null };
 /** Flash a price element green or red when its value changed since the last time this key was drawn. */
@@ -452,6 +452,9 @@ function navigate(sec, { focus = false } = {}) {
   document.dispatchEvent(new CustomEvent("section", { detail: sec }));
   if (focus) $(`.pane[data-section="${sec}"]`)?.focus?.();
 }
+// "How it works" is a page of its own in a frame: loaded the first time it is opened, and unloaded when you leave so its animation stops.
+document.addEventListener("section", (e) => { const f = document.getElementById("factoryFrame"); if (!f) return; const on = e.detail === "factory";
+  if (on && !f.getAttribute("src")) f.src = "/factory.html"; else if (!on && f.getAttribute("src") && !sectionVisible("factory")) f.removeAttribute("src"); });
 function renderNav() {
   const n = state.nav, mode = layoutMode(), b = document.body;
   applyPanels();

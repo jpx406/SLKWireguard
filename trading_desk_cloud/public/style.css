@@ -778,6 +778,7 @@ body.insp-collapsed .inspector { display: none; }
 /* wide tables scroll inside their own box instead of pushing the page */
 .bd-table-wrap { overflow-x: auto; max-width: 100%; }
 .board-inner { min-width: 0; }
+.factory-frame { flex: 1 1 auto; width: 100%; min-height: 0; border: 0; display: block; background: transparent; }
 .topbar { flex-wrap: wrap; row-gap: 4px; }
 @media (max-width: 1300px) { #skillsCount { display: none; } }
 .ap-details:not([open]) > .ap-slots { display: none; }

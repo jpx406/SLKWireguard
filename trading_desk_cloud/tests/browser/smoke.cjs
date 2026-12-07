@@ -5,7 +5,7 @@
 // Run: bash tests/start.sh && python3 tests/e2e/reset.py && node tests/browser/smoke.cjs [screenshot-dir]
 const { chromium, OUT, SIZES, checker, openApp, go, pageBox, sections, settle } = require('./lib.cjs');
 // The screens this test was written for. Screens added to the page later are picked up from the page itself.
-const KNOWN = ['dashboard', 'invest', 'master', 'quant', 'chart', 'board', 'paper', 'monitor', 'winners', 'deep', 'strat', 'ml', 'flow', 'thesis', 'kronos', 'crypto', 'learn', 'journal', 'briefs', 'copilot', 'risk'];
+const KNOWN = ['dashboard', 'invest', 'factory', 'master', 'quant', 'chart', 'board', 'paper', 'monitor', 'winners', 'deep', 'strat', 'ml', 'flow', 'thesis', 'kronos', 'crypto', 'learn', 'journal', 'briefs', 'copilot', 'risk'];
 // The Flow screen reads an outside options-flow feed that the local server does not have: its data errors are expected.
 const TOLERATED = (screen, kind) => kind === 'small touch targets' || screen === 'flow';
 // The "More" menu is a screen of its own only in the phone layout (wider layouts show the same entries in the sidebar).
