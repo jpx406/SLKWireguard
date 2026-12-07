@@ -163,8 +163,12 @@ export async function testAlpaca(feed: "iex" | "sip") {
 
 /** Longest lookback (calendar days) each bar size supports at the data providers. */
 export const MAX_DAYS: Record<string, number> = { "1m": 7, "5m": 59, "15m": 59, "60m": 729, "1d": 3650 };
-const yahooRange = (days: number) =>
-  days <= 1 ? "1d" : days <= 5 ? "5d" : days <= 30 ? "1mo" : days <= 90 ? "3mo" : days <= 180 ? "6mo" : days <= 365 ? "1y" : days <= 730 ? "2y" : days <= 1825 ? "5y" : "10y";
+/** Yahoo's `range` for a lookback in calendar days. Intraday bars have a hard limit (1m: 7 days, 5m and 15m: 60 days,
+ *  60m: 730 days) and a range past it is refused with HTTP 422, so intraday asks for the exact number of days
+ *  ("59d") and never for the next named bucket ("3mo"). Daily bars use the named buckets. */
+export const yahooRange = (days: number, iv = "1d") =>
+  iv !== "1d" ? `${Math.max(1, Math.min(MAX_DAYS[iv] ?? 30, Math.round(days)))}d`
+  : days <= 1 ? "1d" : days <= 5 ? "5d" : days <= 30 ? "1mo" : days <= 90 ? "3mo" : days <= 180 ? "6mo" : days <= 365 ? "1y" : days <= 730 ? "2y" : days <= 1825 ? "5y" : "10y";
 
 /** Bars for a symbol; `days` (calendar days back) overrides the default lookback for the bar size. */
 export async function candles(symbol: string, iv: string, days?: number) {
@@ -177,7 +181,7 @@ export async function candles(symbol: string, iv: string, days?: number) {
 
 async function yahooCandles(symbol: string, iv: string, days?: number) {
   const cfg = INTERVALS[iv];
-  const r = await yahooChart(symbol, cfg.yf, days === undefined ? cfg.range : yahooRange(days), cfg.prepost, iv === "1d" ? 300 : 15);
+  const r = await yahooChart(symbol, cfg.yf, days === undefined ? cfg.range : yahooRange(days, iv), cfg.prepost, iv === "1d" ? 300 : 15);
   const q = r.indicators.quote[0], ts = r.timestamp ?? [];
   const out = [];
   for (let i = 0; i < ts.length; i++) {
