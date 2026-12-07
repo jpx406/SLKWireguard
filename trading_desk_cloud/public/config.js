@@ -14,7 +14,7 @@ function deskSummaryEl() {
   const paint = (d) => {
     box.textContent = ""; const off = d.sources.filter((s) => s.off);
     box.append(el("b", null, d.mode === "full" ? "Desk limits · " : "Swing desk · "), el("span", null, d.summary));
-    if (d.mode !== "full") box.append(el("span", "dim", " Day-trading screens (Monitor, Options Flow, ML Signals, Kronos, Replay, Crypto) are hidden."));
+    if (d.mode !== "full") box.append(el("span", "dim", " Day-trading screens (Monitor, Options Flow, ML Signals, Replay, Crypto) are hidden."));
     if (off.length) box.append(el("span", "desk-off", ` Switched off: ${off.map((s) => s.label).join(", ")}.`));
     if (state.me?.role === "admin") { const b = el("button", "linklike", "Change"); b.type = "button"; b.onclick = openDeskConfig; box.append(" ", b); }
   };
@@ -33,6 +33,7 @@ const DESK_FIELDS = [
     ["confirm_minutes", "Breakouts: bar size that must close beyond the trigger (minutes)", "1"], ["max_chase_atr", "Do not chase past the trigger by more than (× daily ATR)", "0.05"], ["risk_min_pct", "Skip a trade that risks less than this % of equity", "0.05"],
     ["max_notional_pct", "Largest position, % of equity", "1"], ["signal_min_stop_atr", "Candle signals: pattern stop at least (× chart ATR)", "0.25"], ["signal_min_stop_pct", "…and at least this % of price", "0.1"],
     ["stop_slippage_pct", "A stop fills this % worse than its price", "0.01"], ["commission_per_share", "Commission per share ($)", "0.001"], ["max_bar_age_min", "No instant fill when the last trade is older than (minutes)", "1"]]],
+  ["Forecast range (swing plans)", [["range_min_reach_pct", "Skip a plan whose target has less than this % chance of being reached (0 = never skip)", "0.5"], ["range_kronos_per_scan", "Kronos range runs per scan (paid; 0 = built-in only)", "1"]]],
   ["Copy desk (insider / fund plans are swing trades)", [["copy_stop_atr", "Stop (× daily ATR)", "0.25"], ["copy_min_rr", "Target (× the risk)", "0.5"], ["copy_hold_days", "Close after (sessions)", "1"]]],
 ];
 // The alert kinds of src/deskcfg.ts (ALERT_EVENTS), in the words the dialog uses.
@@ -54,7 +55,7 @@ async function openDeskConfig() {
     fs.append(grid); f.append(fs); }
   const sw = el("fieldset"); sw.append(el("legend", null, "Switches (off until their own results earn them back)"));
   const chk = (name, label, val) => { const l = el("label", "check small"); const i = el("input"); i.type = "checkbox"; i.name = name; i.checked = val; l.append(i, el("span", null, ` ${label}`)); return l; };
-  sw.append(chk("swing_redflag", "Red-flag check on every swing pick: no trade with earnings within a week, a new share offering, a guidance cut, a legal blow, a halt or a going-concern warning", c.swing_redflag), chk("swing_requires_deep", "A swing plan is traded only after a fresh Deep Analysis agrees (manager Buy / Overweight and trader Buy)", c.swing_requires_deep), chk("kronos_gate", "Kronos may veto chart signals", c.kronos_gate), chk("crypto_autotrade", "Automatic crypto trades", c.crypto_autotrade), chk("exit_scale", "Day trades: sell half at +1R, stop to break-even, trail the rest (off = fixed stop and target)", c.exit_model === "scale"));
+  sw.append(chk("range_adjust", "Forecast range may widen a swing stop and skip a target that is out of reach (only from a model with a record; see Kronos)", c.range_adjust), chk("swing_redflag", "Red-flag check on every swing pick: no trade with earnings within a week, a new share offering, a guidance cut, a legal blow, a halt or a going-concern warning", c.swing_redflag), chk("swing_requires_deep", "A swing plan is traded only after a fresh Deep Analysis agrees (manager Buy / Overweight and trader Buy)", c.swing_requires_deep), chk("kronos_gate", "Kronos may veto chart signals", c.kronos_gate), chk("crypto_autotrade", "Automatic crypto trades", c.crypto_autotrade), chk("exit_scale", "Day trades: sell half at +1R, stop to break-even, trail the rest (off = fixed stop and target)", c.exit_model === "scale"));
   const txt = (name, label, val, hint) => { const l = el("label", "field small"); l.append(el("span", null, label)); const i = el("input"); i.type = "text"; i.name = name; i.value = val; i.spellcheck = false; l.append(i, el("span", "dim", hint)); return l; };
   sw.append(txt("candle_grades_allowed", "ML grades the chart autopilot may trade", c.candle_grades_allowed.join(", "), "A, B, C (empty = none)"), txt("candle_patterns_blocked", "Patterns never traded", c.candle_patterns_blocked.join(", "), "pattern ids, comma separated"),
     txt("candle_patterns_research", "Patterns traded without a grade (research bucket)", c.candle_patterns_research.join(", "), "pattern ids"), txt("signal_blackout_ny", "No candle-signal entries (New York time)", c.signal_blackout_ny.join(", "), "HH:MM-HH:MM"));
@@ -87,7 +88,7 @@ async function openDeskConfig() {
   f.onsubmit = async (ev) => { ev.preventDefault(); const q = (n) => f.querySelector(`[name="${n}"]`), list = (n) => q(n).value.split(",").map((x) => x.trim()).filter(Boolean), cfg = {};
     for (const [, fields] of DESK_FIELDS) for (const [k] of fields) cfg[k] = Number(q(k).value);
     cfg.desk_mode = f.querySelector('input[name="desk_mode"]:checked')?.value || "swing";
-    cfg.swing_requires_deep = q("swing_requires_deep").checked; cfg.swing_redflag = q("swing_redflag").checked;
+    cfg.swing_requires_deep = q("swing_requires_deep").checked; cfg.swing_redflag = q("swing_redflag").checked; cfg.range_adjust = q("range_adjust").checked;
     cfg.kronos_gate = q("kronos_gate").checked; cfg.crypto_autotrade = q("crypto_autotrade").checked; cfg.exit_model = q("exit_scale").checked ? "scale" : "fixed";
     for (const k of ["candle_grades_allowed", "candle_patterns_blocked", "candle_patterns_research", "signal_blackout_ny"]) cfg[k] = k === "candle_grades_allowed" ? list(k).map((x) => x.toUpperCase()) : list(k);
     cfg.sources_off = d.sources.filter((s) => !q(`src_${s.id}`).checked).map((s) => s.id);

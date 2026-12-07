@@ -10,7 +10,7 @@ async function loadKronos() {
   try { d = await api("/api/kronos"); } catch (e) { $("#kronos").innerHTML = ""; $("#kronos").append(el("div", "msg err", e.message)); return; }
   state.kronos.runs = d.runs; state.kronos.latest = d.latest || {}; state.kronos.ready = d.ready;
   state.kronos.score = d.score || null;
-  state.kronos.stats = d.stats || null;
+  state.kronos.stats = d.stats || null; state.kronos.range = d.range || null; state.kronos.rangeCfg = d.range_cfg || null;
   $("#kronosNote").textContent = d.ready ? (d.kronos_gate ? "Gate on: the chart autopilot skips signals that disagree with a fresh forecast" : "") : "Agent not configured.";
   renderKronos();
   if (d.runs.some((r) => r.status === "running" || r.status === "starting")) { clearTimeout(state.kronos.timer); state.kronos.timer = setTimeout(loadKronos, 30000); }
@@ -28,13 +28,23 @@ function renderKronos() {
   cards.append(stat("Forecasts scored", String(sc?.n ?? 0), "", "after their horizon passed"), stat("Direction hit rate", sc?.hit_rate == null ? "—" : `${fmt(sc.hit_rate, 0)}%`, (sc?.hit_rate ?? 0) > 55 ? "up" : (sc?.n ?? 0) >= 10 && (sc?.hit_rate ?? 0) < 50 ? "down" : "", "50% = coin flip"),
     stat("Brier score", sc?.brier == null ? "—" : fmt(sc.brier, 3), (sc?.brier ?? 1) < 0.22 ? "up" : (sc?.n ?? 0) >= 10 && (sc?.brier ?? 0) > 0.25 ? "down" : "", "0 perfect · 0.25 coin flip"), stat("Expected vs actual move", sc?.avg_abs_error_pct == null ? "—" : `${fmt(sc.avg_abs_error_pct)}%`, "", "average absolute error"));
   host.append(cards);
+  // The range job: what the forecasts are used for now, and which model has earned it.
+  const rg = state.kronos.range;
+  if (rg) { const box = el("section", "deep-score"), rc = state.kronos.rangeCfg || {}; box.append(el("h3", "small", "The range job: how far, not which way"));
+    const g = el("div", `msg ${rg.source ? "ok" : "sys"} small`); g.append(el("b", null, rg.source ? `${rg.source} range in use · ` : "Information only · "), rg.text); box.append(g);
+    const t = el("table", "grid small"); t.setAttribute("aria-label", "Range record by model"); const h = el("tr"); for (const x of ["Model", "Daily forecasts scored", "Landed inside the 10-90% band", "Average band width", "Interval score (lower is better)", "Scale to be right"]) h.append(el("th", null, x)); t.append(h);
+    for (const [name, m] of Object.entries(rg.models)) { const tr = el("tr"); tr.append(el("td", null, name), el("td", "num", String(m.n)), el("td", `num ${m.n >= 30 ? (m.coverage_pct >= 72 && m.coverage_pct <= 88 ? "up" : "down") : ""}`, m.n ? `${m.coverage_pct}% (80% is right)` : "—"), el("td", "num", m.n ? `${m.width_pct}%` : "—"), el("td", "num", m.n ? String(m.score) : "—"), el("td", "num", m.n >= 30 ? `× ${m.calib}` : "—")); t.append(tr); }
+    const w = el("div", "table-wrap"); w.style.overflowX = "auto"; w.append(t); box.append(w);
+    if (rg.paired.n) box.append(el("div", "small", `Same bars, both models: ${rg.paired.n} pairs scored. Kronos ${rg.paired.kronos}, built-in ${rg.paired.builtin} (interval score; lower is better).`));
+    box.append(el("div", "dim small", `After every scan the desk makes a 20-session range for each swing pick: the free built-in one always, and Kronos on the first ${rc.kronos_per_scan ?? 3} (a paid run each). ${rc.adjust === false ? "The range changes no trade: the setting is off (Desk limits › Change)." : `Once a model has a record, its range may widen a swing stop by up to 1.5 times when it expects clearly more movement than the stock has shown lately (the size shrinks with it), and a plan whose target has under ${rc.min_reach_pct ?? 2}% chance of being reached is not traded.`} Every such decision is in the risk log under "range" or in the order note.`));
+    host.append(box); }
   // Cost and reliability of the paid model, and the pause that stops it from spending on runs that cannot finish.
   const ks = state.kronos.stats;
   if (ks) {
     const bmK = (sc?.by_model || {}).Kronos, line = el("div", `msg ${ks.health.disabled ? "err" : "ok"} small`);
     line.append(el("b", null, ks.health.disabled ? "Kronos is paused · " : "Kronos · "), `${ks.paid_runs} paid run${ks.paid_runs === 1 ? "" : "s"}, ${ks.completed} returned a forecast, ${ks.failed} failed; cost to date $${fmt(ks.cost_usd)}. Direction hits: ${bmK ? `${bmK.hit_rate}% of ${bmK.n} scored (Brier ${bmK.brier}; a coin flip is 0.25)` : "none scored yet"}.${ks.health.disabled ? ` Paused because ${ks.health.reason}. Forecasts use the free built-in model meanwhile.` : " Each run starts with a self-test and stops at once if the sandbox is not ready."}`);
     if (ks.health.disabled && state.me?.role === "admin") { const b = el("button", "ghost small", "Try Kronos again"); b.style.marginLeft = "8px"; b.onclick = async () => { b.disabled = true; try { await api("/api/kronos/rearm", { method: "POST", body: "{}" }); loadKronos(); } catch (e) { showBanner(e.message); b.disabled = false; } }; line.append(b); }
-    host.append(line, el("div", "dim small", "Kronos may influence trades only after 30 scored forecasts with at least 55% direction hits and a Brier score under 0.22. Until then it is information only (the gate is off)."));
+    host.append(line, el("div", "dim small", "Direction is shown for the record only. No model of this kind has shown it can tell up from down, so the desk no longer counts a forecast's direction anywhere; it uses the range (above)."));
   }
   const bm = sc?.by_model || {};
   if (Object.keys(bm).length) host.append(el("div", "small", Object.entries(bm).map(([k, v]) => `${k}: ${v.n} scored, ${v.hit_rate}% direction hits, Brier ${v.brier}`).join("  ·  ")));

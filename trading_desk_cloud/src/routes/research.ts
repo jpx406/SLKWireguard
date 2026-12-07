@@ -1,5 +1,6 @@
 // Routes: the self-improving loop, dashboard, analysts, Auto Trader, Quant and pairs, Kronos, TradingView modules, strategies, ML, options flow, research.
 // Moved verbatim out of the single router that used to hold every route (src/index.ts); the order of the checks is unchanged.
+import { rangeRecord } from "./../range";
 import type { Env } from "../env";
 import { getSettings, getSetting } from "../db";
 import { candles, INTERVALS, SYMBOL_RE } from "../market";
@@ -220,7 +221,7 @@ export async function labRoutes(c: Ctx): Promise<Response | null> {
   if (path === "/kronos" && m === "GET") {
     if (agentReady) await finalizeKronos(env);
     try { await evaluateForecasts(env.DB, 5); } catch { /* later */ }
-    return json({ runs: await listKronos(env.DB), latest: await latestForecasts(env.DB), ready: agentReady, intervals: KRONOS_INTERVALS, kronos_gate: (await deskConfig(env.DB)).kronos_gate, score: await forecastScore(env.DB), stats: await kronosStats(env.DB) });
+    return json({ runs: await listKronos(env.DB), latest: await latestForecasts(env.DB), ready: agentReady, intervals: KRONOS_INTERVALS, kronos_gate: (await deskConfig(env.DB)).kronos_gate, score: await forecastScore(env.DB), stats: await kronosStats(env.DB), range: await rangeRecord(env.DB), range_cfg: { adjust: (await deskConfig(env.DB)).range_adjust, min_reach_pct: (await deskConfig(env.DB)).range_min_reach_pct, kronos_per_scan: (await deskConfig(env.DB)).range_kronos_per_scan } });
   }
   if (path === "/kronos/rearm" && m === "POST") { if (who.role !== "admin") return bad("Admin only.", 403); return json(await rearmKronos(env.DB)); }
   if (path === "/kronos/run" && m === "POST") {

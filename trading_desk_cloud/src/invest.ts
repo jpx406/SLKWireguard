@@ -68,7 +68,7 @@ export async function investView(db: D1Database, user: string) {
       { name: "Scan plans (day trades)", status: edge.day.paused ? "losing" : scansProven("day") ? "proven" : "unproven", text: edge.day.text },
       { name: "Scan plans (swing)", status: edge.swing.paused ? "losing" : scansProven("swing") ? "proven" : "unproven", text: edge.swing.text },
       { name: "Deep Analysis ratings", status: dsc?.gate ? (dsc.gate.mult >= 1 ? "proven" : dsc.gate.mult <= 0 ? "losing" : "unproven") : "unproven", text: dsc?.gate?.text || "No ratings checked yet." },
-      { name: "Kronos forecasts", status: kronosProven ? "proven" : "unproven", text: kb ? `${kb.n} scored, ${kb.hit_rate}% direction hits, Brier ${kb.brier} (a coin flip is 0.25).` : "No scored forecasts from the model yet." },
+      { name: "Forecast range (Kronos / built-in)", status: ctx.range?.source ? "measured" : "unproven", text: `${ctx.range?.text ?? "No range forecasts scored yet."} Direction is no longer taken from forecasts${kb ? ` (Kronos: ${kb.hit_rate}% direction hits on ${kb.n})` : ""}.` },
       { name: "Automatic trading so far", status: src && src.all.trades >= 30 ? ((src.all.r_low ?? -1) > 0 ? "proven" : (src.all.r_high ?? 1) < 0 ? "losing" : "unproven") : "unproven", text: src ? `${src.all.trades} closed paper trades in 90 days: ${src.all.win_pct ?? "—"}% wins, $${src.all.pnl}, ${src.all.avg_r ?? "—"}R per trade.` : "No closed trades yet." },
     ],
     rules: "Long side only. A Buy needs a score of 68 or more out of 100 and at least two proven inputs in favour; 58 or more is a small position. Auto Trader uses the same rule. Inputs without a proven record are shown but add nothing (or very little) to the score. Sizes use your risk per trade and the desk's position cap.",

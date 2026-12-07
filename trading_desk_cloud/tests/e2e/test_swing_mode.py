@@ -3,7 +3,7 @@
 The Deep Analysis gate needs the Claude agent, which the local test server does not have, so it is switched off here;
 its decision rule is unit-tested (tests/unit/deepmap.test.mjs).
 """
-import unittest
+import json, unittest
 from lib import *
 
 
@@ -16,7 +16,7 @@ class SwingMode(DeskTest):
         c = get("/config")
         self.assertEqual((c["config"]["desk_mode"], c["config"]["swing_requires_deep"], c["mode"]), ("swing", True, "swing"))
         self.assertIn("Swing mode", c["summary"])
-        self.assertEqual(sorted(c["day_screens"]), ["crypto", "flow", "kronos", "ml", "monitor", "replay"])
+        self.assertEqual(sorted(c["day_screens"]), ["crypto", "flow", "ml", "monitor", "replay"])
         self.assertEqual(sorted(c["intraday_slots"]), ["midday", "open", "power", "premarket", "preopen"])
 
     def test_a_day_trade_plan_is_not_traded_but_a_swing_plan_is(self):
@@ -46,6 +46,32 @@ class SwingMode(DeskTest):
         self.assertEqual(by["Stopped by the red-flag check"]["d10"]["avg_excess"], -6.0)
         self.assertIn("Too early", rec["verdict"])
         sql("DELETE FROM deep_gate_log")
+
+    def test_range_forecast_is_made_for_swing_picks_and_acts_only_with_a_record(self):
+        def quiet(sym):  # 120 daily bars: enough history for the built-in range
+            set_prices({sym: daily(100, 4, n=120) + flat(100)})
+        sql("DELETE FROM kronos_runs") if one("SELECT name FROM sqlite_master WHERE name = 'kronos_runs'") else None
+        quiet("RG1")
+        run_brief([pick("RG1", 100.5, 92.0, 140, setup="Pullback to the rising 20-day average", horizon="swing")], slot="swing")
+        f = one("SELECT data FROM kronos_runs WHERE symbol = 'RG1' AND interval = '1d' AND status = 'done'")
+        self.assertIsNotNone(f, "a 20-session built-in range is made for every swing pick")
+        d = json.loads(f["data"])
+        self.assertEqual((d["pred_len"], len(d["up_q"]), len(d["down_q"])), (20, 5, 5))
+        self.assertEqual(len(orders("RG1")), 1, "without a record the range changes no trade: " + self.reasons())
+        # 30 scored built-in forecasts give the range a record: now a target that is out of reach is not traded
+        band = json.dumps({"model": "built-in bootstrap", "interval": "1d", "pred_len": 20, "last_close": 100, "p10": [95], "p90": [105]})
+        for i in range(30):
+            sql("INSERT INTO kronos_runs (id, symbol, interval, pred_len, status, data, actual_move_pct, hit, evaluated_at, created_at) VALUES (?, 'ZZ', '1d', 20, 'done', ?, ?, 1, 1, datetime('now', '-40 days'))", (f"seed{i:03d}", band, (i % 9) - 4))
+        self.assertEqual(get("/kronos")["range"]["source"], "Built-in")
+        quiet("RG2")
+        run_brief([pick("RG2", 100.5, 92.0, 140, setup="Pullback to the rising 20-day average", horizon="swing")], slot="swing")
+        self.assertEqual(orders("RG2"), [], "a +40% target on a stock that moves 2% is out of reach")
+        self.assertTrue(any(r["action"] == "range" for r in risk_log("RG2")), risk_log("RG2"))
+        config(range_adjust=False)
+        quiet("RG3")
+        run_brief([pick("RG3", 100.5, 92.0, 140, setup="Pullback to the rising 20-day average", horizon="swing")], slot="swing")
+        self.assertEqual(len(orders("RG3")), 1, "with the setting off the range changes nothing: " + self.reasons())
+        sql("DELETE FROM kronos_runs")
 
     def test_a_manual_order_is_held_by_default(self):
         market("SW3", 100)

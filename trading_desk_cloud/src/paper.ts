@@ -3,6 +3,7 @@
 import { deepDecision, swingGate, type GateVerdict } from "./deepmap";
 import { deepGate, logGate } from "./deepscore";
 import { redflagFor, type RedflagState } from "./redflag";
+import { rangeAdjust, rangeFor, rangeRecord, type RangeStatus } from "./range";
 import { candles, isCrypto, latestPrice } from "./market";
 import { activeRules, ruleBlocks } from "./strategy";
 import { kellyRead, marketRegime, riskLog, type RegimeRead } from "./risk";
@@ -220,7 +221,7 @@ export async function placeOrder(db: D1Database, user: string, inp: OrderInput):
   const closed = marketPhase(ny) === "closed";
   const order: Order = {
     id: uid(), user, symbol, side, type, price: type === "market" ? null : price, qty, stop, target, status: "open",
-    source, brief_id: inp.brief_id ?? null, note: (inp.note ?? "").slice(0, 300) || null, day: orderDay(ny),
+    source, brief_id: inp.brief_id ?? null, note: (inp.note ?? "").slice(0, 420) || null, day: orderDay(ny),
     created_at: t, last_checked: Math.floor(t / 60) * 60 + 60, filled_at: null, fill_price: null, reason: null, exit_mode: exitMode,
     entry_type: etype, client_id: clientId, src, trail: num(inp.trail), hold_days: num(inp.hold_days), chase: inp.atr ? cfg.max_chase_atr * inp.atr : null,
   };
@@ -651,7 +652,7 @@ async function autoTradeAccount(db: D1Database, a: Account & { s: PaperSettings 
   const openOrd = (await db.prepare("SELECT symbol FROM paper_orders WHERE user = ? AND status = 'open'").bind(a.user).all<{ symbol: string }>()).results;
   const busy = new Set([...openPos, ...openOrd].map((x) => x.symbol));
   let slots = s.auto_max_positions - busy.size;
-  let kelly: number | undefined;
+  let kelly: number | undefined, rangeSt: RangeStatus | undefined;
   const eq = await equityOf(db, a.user);
   for (const p of [...picks].sort((x, y) => (num(y.score) ?? 0) - (num(x.score) ?? 0))) {
     if (slots <= 0 || tradesLeft <= 0) break;
@@ -685,21 +686,32 @@ async function autoTradeAccount(db: D1Database, a: Account & { s: PaperSettings 
     // (and the size below shrinks with it, so the dollars at risk stay the same).
     const dAtr = await dailyAtr(symbol, today);
     const adj = applyExit({ side, entry: ref, stop: planStop, target: planTarget, horizon: p.horizon === "swing" ? "swing" : "day" }, dAtr, copy ? { ...pol, swing_stop_atr: cfg.copy_stop_atr, swing_min_rr: cfg.copy_min_rr } : pol);
-    const stop = adj.stop, target = adj.target, perShareRisk = adj.risk;
+    let stop = adj.stop, target = adj.target, perShareRisk = adj.risk, rangeNote = "";
+    // The range forecast (only from a model with a record): more movement expected than the stock has shown lately
+    // widens the stop (the size below shrinks with it), and a target that is almost never reached is not traded.
+    if (cfg.range_adjust && p.horizon === "swing" && !isCrypto(symbol)) {
+      const rf = await rangeFor(db, symbol, (rangeSt ??= await rangeRecord(db)));
+      if (rf) {
+        const ra = rangeAdjust({ side, entry: ref, stop, target }, rf.fc, rf.calib, cfg.range_min_reach_pct);
+        if (ra.skip) { await riskLog(db, a.user, symbol, "range", `swing plan not traded: ${ra.note}`); continue; }
+        if (ra.stop_mult > 1) { const w = applyExit({ side, entry: ref, stop: ref - (side === "long" ? 1 : -1) * perShareRisk * ra.stop_mult, target, horizon: "swing" }, dAtr, copy ? { ...pol, swing_stop_atr: cfg.copy_stop_atr, swing_min_rr: cfg.copy_min_rr } : pol); stop = w.stop; target = w.target; perShareRisk = w.risk; }
+        rangeNote = ` · ${ra.note}`;
+      }
+    }
     // Hard gate before every order: kill switch, drawdown guard, stale data, regime (size multiplier).
     const gate = await riskGate(db, a.user, symbol);
     if (!gate.ok) continue;
     const riskPct = s.sizing === "kelly" ? (kelly ??= (await kellyRead(db)).risk_pct ?? s.risk_pct) : s.risk_pct;
     let qty = s.sizing === "rec" ? num(p.size_shares) ?? 0 : s.sizing === "fixed" ? s.fixed_usd / entry : perShareRisk > 0 ? (eq * riskPct / 100) / perShareRisk : 0;
     // A recommended size assumed the recommended stop: when the stop was widened, the size shrinks in proportion.
-    if (s.sizing === "rec" && adj.widened) qty *= Math.abs(ref - planStop) / adj.risk;
+    if (s.sizing === "rec" && perShareRisk > Math.abs(ref - planStop) * 1.001) qty *= Math.abs(ref - planStop) / perShareRisk;
     qty = Math.min(qty, (eq * Math.min(s.max_position_pct, cfg.max_notional_pct) / 100) / entry) * gate.size_mult * (p.size_mult && p.size_mult > 0 ? Math.min(1, p.size_mult) : 1);
     // Stocks trade in whole shares; crypto in fractions (a whole coin would be far more than the risk allows).
     qty = isCrypto(symbol) ? Math.floor(qty * 1e6) / 1e6 : Math.floor(qty);
     if (isCrypto(symbol) ? qty * entry < 10 : qty < 1) continue;
     // A trade that risks almost nothing cannot pay for its own costs: skip it rather than collect small losses.
     if (cfg.risk_min_pct > 0 && qty * perShareRisk < eq * cfg.risk_min_pct / 100) { await riskLog(db, a.user, symbol, "skip", `risk $${r2(qty * perShareRisk)} is under ${cfg.risk_min_pct}% of equity after the ${Math.min(s.max_position_pct, cfg.max_notional_pct)}% position cap: skipped`); continue; }
-    const r = await placeOrder(db, a.user, { symbol, side, type: "limit", price: entry, qty, stop, target, source: "auto", brief_id: b.id, note: `${b.label}: ${p.setup ?? ""}${etype === "limit" ? "" : ` · waits for ${etype === "stop" ? "a trade through" : `a ${cfg.confirm_minutes}-min close beyond`} ${entry}`}${adj.note ? ` · ${adj.note}` : ""}`.slice(0, 300),
+    const r = await placeOrder(db, a.user, { symbol, side, type: "limit", price: entry, qty, stop, target, source: "auto", brief_id: b.id, note: `${b.label}: ${p.setup ?? ""}${etype === "limit" ? "" : ` · waits for ${etype === "stop" ? "a trade through" : `a ${cfg.confirm_minutes}-min close beyond`} ${entry}`}${adj.note ? ` · ${adj.note}` : ""}${rangeNote}`.slice(0, 420),
       exit_mode: p.horizon === "swing" ? "hold" : null, entry_type: etype, src, client_id: `${symbol}:brief:${b.id}:${side}`, atr: dAtr, trail: dAtr ? Math.round((dAtr / 11) * 1e4) / 1e4 : null, hold_days: copy ? cfg.copy_hold_days : null }); // a swing pick is held through the stop or target, whatever the account default
     if (!r.error) { busy.add(symbol); slots--; tradesLeft--; }
   }

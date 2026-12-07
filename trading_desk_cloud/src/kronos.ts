@@ -49,7 +49,11 @@ export type Forecast = {
   symbol: string; interval: string; step_sec: number; samples: number; lookback: number; pred_len: number; last_time: number; last_close: number;
   times: number[]; mean_close: number[]; p10: number[]; p90: number[]; mean_high: number[]; mean_low: number[];
   prob_up: number; exp_move_pct: number; max_up_pct: number; max_down_pct: number; band_pct: number; elapsed_s: number; model: string;
+  // The range job (src/range.ts): the best and the worst point each sampled future reached, in % of the last close (both
+  // positive), at the 50 / 75 / 90 / 95 / 97.5% points; and the stock's own move per bar over the last 20 bars.
+  up_q?: number[]; down_q?: number[]; hist_sigma_pct?: number | null;
 };
+export const RANGE_PROBS = [0.5, 0.75, 0.9, 0.95, 0.975];
 
 let ready = false;
 export async function ensureKronos(db: D1Database) {
@@ -57,7 +61,7 @@ export async function ensureKronos(db: D1Database) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS kronos_runs (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, interval TEXT NOT NULL, pred_len INTEGER NOT NULL, status TEXT NOT NULL,
     session_id TEXT, user TEXT, data TEXT, cost TEXT, error TEXT, created_at TEXT DEFAULT (datetime('now')), finished_at TEXT, files TEXT)`).run();
   await db.prepare("CREATE INDEX IF NOT EXISTS kronos_runs_sym ON kronos_runs (symbol, created_at)").run();
-  for (const c of ["content TEXT", "actual_move_pct REAL", "hit INTEGER", "evaluated_at INTEGER"]) { try { await db.prepare(`ALTER TABLE kronos_runs ADD COLUMN ${c}`).run(); } catch { /* exists */ } }
+  for (const c of ["content TEXT", "actual_move_pct REAL", "hit INTEGER", "evaluated_at INTEGER", "base TEXT"]) { try { await db.prepare(`ALTER TABLE kronos_runs ADD COLUMN ${c}`).run(); } catch { /* exists */ } }
   ready = true;
 }
 
@@ -102,6 +106,8 @@ export async function startKronos(env: Env, symbol: string, interval: string, pr
     let csv = false;
     try {
       const bars = ((await candles(symbol, interval, DAYS[interval] ?? 30)) as { time: number; open: number; high: number; low: number; close: number; volume: number }[]).slice(-520);
+      // The free built-in forecast on the very same bars is kept next to the run: the two are scored as a pair.
+      try { const base = bootstrapForecast(symbol, interval, bars, n); if (base) await env.DB.prepare("UPDATE kronos_runs SET base = ? WHERE id = ?").bind(JSON.stringify({ lo: base.p10[n - 1], hi: base.p90[n - 1], last: base.last_close }), id).run(); } catch { /* unpaired run */ }
       if (bars.length >= 64) {
         const bid = await uploadText(env, "kronos_bars.csv", "time,open,high,low,close,volume\n" + bars.map((b) => `${b.time},${b.open},${b.high},${b.low},${b.close},${b.volume ?? 0}`).join("\n") + "\n", "text/csv");
         files.push(bid); resources.push({ file_id: bid, mount_path: BARS_MOUNT }); csv = true;
@@ -143,7 +149,10 @@ export function bootstrapForecast(symbol: string, interval: string, bars: { time
     mean_high: idx.map((i) => r6(avg(col(his, i)))), mean_low: idx.map((i) => r6(avg(col(los, i)))),
     prob_up: r3(fin.filter((v) => v > last).length / fin.length), exp_move_pct: r3(((avg(fin) - last) / last) * 100),
     max_up_pct: r3(((avg(his.map((h) => Math.max(...h))) - last) / last) * 100), max_down_pct: r3(((avg(los.map((l) => Math.min(...l))) - last) / last) * 100),
-    band_pct: r3(((q(fin, 0.9) - q(fin, 0.1)) / last) * 100), elapsed_s: 0 };
+    band_pct: r3(((q(fin, 0.9) - q(fin, 0.1)) / last) * 100), elapsed_s: 0,
+    up_q: RANGE_PROBS.map((f) => r3(Math.max(0, (q(his.map((h) => Math.max(...h)).sort((x, y) => x - y), f) / last - 1) * 100))),
+    down_q: RANGE_PROBS.map((f) => r3(Math.max(0, (1 - q(los.map((l) => Math.min(...l)).sort((x, y) => y - x), f) / last) * 100))),
+    hist_sigma_pct: (() => { const h = rets.slice(-20); if (h.length < 10) return null; const m = avg(h); return Math.round(Math.sqrt(avg(h.map((v) => (v - m) ** 2))) * 1e6) / 1e4; })() };
 }
 /** Run the built-in forecast now and store it as a finished run. */
 export async function runBuiltin(db: D1Database, symbol: string, interval: string, pred: number | null, user: string | null, note: string | null = null, id: string | null = null) {
@@ -285,9 +294,9 @@ export async function kronosContext(db: D1Database, symbols: string[]) {
   const rows = Object.entries(fc);
   if (!rows.length) return "";
   const horizon = (f: { pred_len: number; step_sec: number }) => { const h = (f.pred_len * f.step_sec) / 3600; return h >= 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)}h`; };
-  return `[Kronos forecasts] A candlestick foundation model (statistical, not news-aware) sampled ${rows.length} symbol${rows.length > 1 ? "s" : ""} within the last 24 hours: ` +
-    rows.map(([s, f]) => `${s} (${f.interval}, next ${horizon(f)}): ${Math.round(f.prob_up * 100)}% chance of closing higher, expected ${f.exp_move_pct >= 0 ? "+" : ""}${f.exp_move_pct}%, 10-90% band ${f.band_pct}% wide`).join("; ") +
-    `. Treat it as one more opinion on direction and the size of the move; it does not know about news or levels.\n\n`;
+  return `[Range forecasts] A statistical model (not news-aware) sampled ${rows.length} symbol${rows.length > 1 ? "s" : ""} within the last 24 hours: ` +
+    rows.map(([s, f]) => `${s} (${f.interval}, next ${horizon(f)}): 10-90% band ${f.band_pct}% wide, typical best point +${f.max_up_pct}%, typical worst point ${f.max_down_pct}%`).join("; ") +
+    `. Use it ONLY for the size of the move (is the stop inside the normal range, is the target reachable in the time). It says nothing reliable about direction and knows nothing about news or levels.\n\n`;
 }
 
 /** Does a fresh Kronos forecast disagree with this side? (null = no forecast). */

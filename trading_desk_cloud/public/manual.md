@@ -53,7 +53,7 @@ The desk is a **swing desk** by default. It looks for trades that last days, not
 
 - Day-trade plans and candle signals are not traded automatically.
 - The pre-market, pre-open, open, midday and power-hour routines do not run.
-- Monitor, Options Flow, ML Signals, Kronos, Replay and Crypto are hidden from the menu.
+- Monitor, Options Flow, ML Signals, Replay and Crypto are hidden from the menu.
 - Positions are not closed at the end of the day.
 
 **What you do each day.** Open **Invest** once, after the close or before the open. Read the recommendations and the open positions. That is all swing mode asks of you.
@@ -520,6 +520,15 @@ Your own notes on real or paper trades, with statistics. Writing why you took a 
 **Recommendations.** Treat it as one more vote. Never trade on it alone.
 
 ---
+
+**The range job (what the forecasts are for now).** A forecast is no longer asked "up or down?": no model of this kind has shown it can tell, and the desk no longer counts a forecast's direction anywhere. It is asked how far the price is likely to travel, which can be checked and which a swing desk can use.
+
+- After every scan the desk makes a 20-session range for each swing pick: the free built-in one always, and Kronos on the first 3 (a paid run each; the number is a setting, 0 turns Kronos off).
+- Both models are scored on the same bars: how often the price landed inside the 10-90% band (80% is right) and the interval score (narrow and right beats wide and right). The Kronos page shows the table.
+- A range changes a trade only from a model with a record: 30 scored daily forecasts. Kronos is used only while it beats the built-in model on paired forecasts; otherwise the built-in range is used, scaled so that 80% of past outcomes would have landed inside.
+- What it may do to a swing plan: widen the stop by up to 1.5 times when it expects clearly more movement than the stock has shown lately (the size shrinks with it), and skip a plan whose target has under 2% chance of being reached. The order note shows the chance of reaching the target and of touching the stop. Skips are in the risk log under "range".
+- Settings: Desk limits › Change › "Forecast range may widen a swing stop…" and the two numbers under "Forecast range (swing plans)".
+- In swing mode the Kronos screen stays in the menu (Lab › Kronos).
 
 ## 17. Copilot and Position Size
 

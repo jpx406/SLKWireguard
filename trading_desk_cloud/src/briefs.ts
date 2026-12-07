@@ -11,6 +11,7 @@ import { DEFAULT_FILTERS, enforceFilters, filtersPrompt, sanitizeFilters, type S
 import { deepAfterBriefs, finalizeDeep } from "./deep";
 import { finalizeRedflag, redflagAfterBriefs } from "./redflag";
 import { scoreDeep } from "./deepscore";
+import { rangeAfterBriefs } from "./range";
 import { runChartAuto } from "./autochart";
 import { learnTick, playbookPrompt } from "./learn";
 import { evaluateForecasts, finalizeKronos, kronosContext } from "./kronos";
@@ -332,6 +333,7 @@ export async function runSchedule(env: Env, now = clockNow()) {
   // and the weekly model retrain do not, and must not stop silently because an agent id is missing from the config.
   const agent = !!(env.AGENT_ID && env.ENVIRONMENT_ID && env.ANTHROPIC_API_KEY);
   if (agent) await finalizeBriefs(env);
+  try { await rangeAfterBriefs(env, agent); } catch (e) { console.error("range forecasts", e); }
   try { await autoTradeNewBriefs(env.DB, { deepReady: agent && !!env.VAULT_ID, agentReady: agent }); } catch (e) { console.error("auto-trade", e); }
   if (agent) { try { await finalizeDeep(env); await deepAfterBriefs(env); } catch (e) { console.error("deep analysis", e); } }
   if (agent) { try { await finalizeRedflag(env); await redflagAfterBriefs(env); } catch (e) { console.error("red-flag check", e); } }

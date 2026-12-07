@@ -16,6 +16,8 @@ export type DeskConfig = {
   // Every swing pick of a scan goes through the red-flag check (earnings within a week, an offering, a guidance cut,
   // a legal blow, a halt, a going-concern warning). It can only stop a trade.
   swing_redflag: boolean;
+  // The range forecast (src/range.ts) may widen a swing stop and skip a target that is out of reach, once a model has a record.
+  range_adjust: boolean; range_min_reach_pct: number; range_kronos_per_scan: number;
   // --- risk gate (automatic entries only; manual trades are never blocked by it)
   max_trades_per_day: number;            // automatic entries per account per day, all sources together
   max_concurrent: number;                // open positions + working orders
@@ -54,7 +56,7 @@ export const ALERT_EVENTS = ["halt", "fill", "exit", "routine", "guard", "summar
 export const ALERT_EVENT_LABEL: Record<string, string> = { halt: "Loss halt or kill switch", fill: "An automatic order filled", exit: "An automatic position closed (with P&L and R)",
   routine: "A scan routine failed, was skipped, or hit the spend cap", guard: "The edge guard paused a horizon, or a source was switched off", summary: "End-of-day summary" };
 export const DEFAULT_DESK: DeskConfig = {
-  desk_mode: "swing", swing_requires_deep: true, swing_redflag: true,
+  desk_mode: "swing", swing_requires_deep: true, swing_redflag: true, range_adjust: true, range_min_reach_pct: 2, range_kronos_per_scan: 3,
   max_trades_per_day: 10, max_concurrent: 5, max_entries_per_symbol_per_day: 2, cooldown_after_stop_min: 30, daily_loss_halt_pct: 1, weekly_loss_halt_pct: 3, sources_off: [],
   kronos_gate: false, crypto_autotrade: false, candle_grades_allowed: ["A"], candle_patterns_blocked: ["piercingLine", "threeOutsideUp"], candle_patterns_research: ["morningStar", "bullishKicker"], signal_blackout_ny: ["09:30-10:30"],
   confirm_minutes: 5, max_chase_atr: 0.3, risk_min_pct: 0.25, max_notional_pct: 20, signal_min_stop_atr: 1, signal_min_stop_pct: 0.5, stop_slippage_pct: 0.05, commission_per_share: 0, max_bar_age_min: 2,
@@ -64,7 +66,7 @@ export const DEFAULT_DESK: DeskConfig = {
 export const SOURCES = ["routine", "copy", "chart_signal", "chart_plan", "deep", "strategy"] as const;
 export const SOURCE_LABEL: Record<string, string> = { routine: "Scan routines", copy: "Winners / copy desk", chart_signal: "Chart autopilot: candle signals", chart_plan: "Chart autopilot: plans", deep: "Deep Analysis", strategy: "TV strategy auto-trader", manual: "Manual" };
 const B: Record<string, [number, number]> = { max_trades_per_day: [1, 200], max_concurrent: [1, 50], max_entries_per_symbol_per_day: [1, 20], cooldown_after_stop_min: [0, 1440], daily_loss_halt_pct: [0, 20], weekly_loss_halt_pct: [0, 50], confirm_minutes: [1, 60], max_chase_atr: [0, 5], risk_min_pct: [0, 5], max_notional_pct: [1, 100], signal_min_stop_atr: [0, 10], signal_min_stop_pct: [0, 10],
-  stop_slippage_pct: [0, 2], commission_per_share: [0, 1], max_bar_age_min: [1, 120], copy_stop_atr: [0.5, 6], copy_min_rr: [1, 10], copy_hold_days: [2, 60] };
+  stop_slippage_pct: [0, 2], commission_per_share: [0, 1], max_bar_age_min: [1, 120], copy_stop_atr: [0.5, 6], copy_min_rr: [1, 10], copy_hold_days: [2, 60], range_min_reach_pct: [0, 20], range_kronos_per_scan: [0, 10] };
 export const DESK_BOUNDS = B;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -72,7 +74,7 @@ export function sanitizeDesk(x: unknown, base: DeskConfig = DEFAULT_DESK): DeskC
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, out = { ...base } as Record<string, unknown>;
   for (const [k, v] of Object.entries(out)) if (Array.isArray(v)) out[k] = [...v]; // never hand out the defaults' own arrays
   for (const [k, [lo, hi]] of Object.entries(B)) { const n = Number(o[k]); if (o[k] !== undefined && o[k] !== null && o[k] !== "" && Number.isFinite(n)) out[k] = Math.round(Math.min(hi, Math.max(lo, n)) * 1000) / 1000; }
-  for (const k of ["kronos_gate", "crypto_autotrade", "broker_mirror", "swing_requires_deep", "swing_redflag"]) if (typeof o[k] === "boolean") out[k] = o[k];
+  for (const k of ["kronos_gate", "crypto_autotrade", "broker_mirror", "swing_requires_deep", "swing_redflag", "range_adjust"]) if (typeof o[k] === "boolean") out[k] = o[k];
   const list = (v: unknown, ok: (s: string) => boolean) => (Array.isArray(v) ? [...new Set(v.map((s) => String(s).trim()).filter(ok))].slice(0, 60) : null);
   const a = list(o.candle_grades_allowed, (s) => ["A", "B", "C"].includes(s)); if (a) out.candle_grades_allowed = a;
   for (const k of ["candle_patterns_blocked", "candle_patterns_research"]) { const v = list(o[k], (s) => /^[A-Za-z]{3,40}$/.test(s)); if (v) out[k] = v; }
@@ -121,5 +123,5 @@ export function entryTypeOf(p: { entry_type?: unknown; setup?: string | null; sl
 /** Scan routines that only make sense for day trading: they are not run in swing mode. */
 export const INTRADAY_SLOTS = ["premarket", "preopen", "open", "midday", "power"];
 /** Screens that exist for day trading: hidden in swing mode (the switch in Desk limits brings them back). */
-export const DAY_SCREENS = ["monitor", "flow", "ml", "kronos", "replay", "crypto"];
+export const DAY_SCREENS = ["monitor", "flow", "ml", "replay", "crypto"]; // Kronos stays: its range forecast serves swing plans
 export const isSwing = (cfg: DeskConfig) => cfg.desk_mode !== "full";

@@ -13,6 +13,7 @@ import { atrAsOf, edgeStatus, type Edge, type Horizon } from "./exits";
 import { deepDecision } from "./deepmap";
 import { deepScorecard, type DeepGate } from "./deepscore";
 import { forecastScore } from "./kronos";
+import { rangeRecord, type RangeStatus } from "./range";
 
 type Bar = { time: number; open: number; high: number; low: number; close: number };
 const r2 = (n: number) => Math.round(n * 100) / 100, avg = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(v.length, 1);
@@ -44,13 +45,13 @@ export function decide(f: Factor[], o: { regimeOff?: boolean; exitLongs?: boolea
   return { score, action, counted_for: countedFor, label: action === "buy" ? (short ? "Short (day trade)" : "Buy (swing, long)") : action === "consider" ? "Consider a small position" : action === "wait" ? "Wait" : "Avoid" };
 }
 
-export type ScoreContext = { edge: Record<Horizon, Edge>; scansProven: Record<Horizon, boolean>; kronosProven: boolean; kronos: { n: number; hit_rate: number; brier: number } | null; deepGate: DeepGate | null; market: Trend };
+export type ScoreContext = { edge: Record<Horizon, Edge>; scansProven: Record<Horizon, boolean>; range?: RangeStatus | null; kronosProven: boolean; kronos: { n: number; hit_rate: number; brier: number } | null; deepGate: DeepGate | null; market: Trend };
 /** Where each input stands on the desk's own data. One load per request, shared by every symbol. */
 export async function scoreContext(db: D1Database): Promise<ScoreContext> {
-  const [edge, ks, dsc, spy] = await Promise.all([edgeStatus(db), forecastScore(db).catch(() => null), deepScorecard(db).catch(() => null), trendsFor(["SPY"]).then((m) => m.get("SPY")!).catch(() => trendOf([]))]);
+  const [edge, ks, dsc, rng, spy] = await Promise.all([edgeStatus(db), forecastScore(db).catch(() => null), deepScorecard(db).catch(() => null), rangeRecord(db).catch(() => null), trendsFor(["SPY"]).then((m) => m.get("SPY")!).catch(() => trendOf([]))]);
   const kb = (ks as { by_model?: Record<string, { n: number; hit_rate: number; brier: number }> } | null)?.by_model?.Kronos ?? null;
   const proven = (h: Horizon) => edge[h].n >= 30 && (edge[h].avg_r ?? 0) > 0 && edge[h].se !== null && edge[h].avg_r! - 2 * edge[h].se! > 0;
-  return { edge, scansProven: { day: proven("day"), swing: proven("swing") }, kronosProven: !!kb && kb.n >= 30 && kb.hit_rate >= 55 && kb.brier < 0.22, kronos: kb, deepGate: dsc?.gate ?? null, market: spy };
+  return { edge, scansProven: { day: proven("day"), swing: proven("swing") }, range: rng, kronosProven: false, kronos: kb, deepGate: dsc?.gate ?? null, market: spy };
 }
 const trendCache = new Map<string, { at: number; t: Trend; bars: Bar[] }>();
 /** Daily trends for a list of symbols (cached 30 minutes per symbol in this isolate). */
@@ -102,8 +103,10 @@ export function buildFactors(x: ScoreInput, ctx: ScoreContext): { factors: Facto
   if (x.six) { const c = long ? x.six.consensus : -x.six.consensus;
     f.push({ name: "The Six", says: c >= 12 ? "for" : c <= -12 ? "against" : "neutral", text: `Rule-based analysts: ${x.six.label} (${x.six.agree} of 6 agree). They have no track record of their own, so they can never turn an idea into a buy by themselves.`, weight: "small", points: Math.round(Math.max(-1, Math.min(1, c / 50)) * 2) }); }
   if (x.forecast) { const pr = long ? x.forecast.prob_up : 1 - x.forecast.prob_up;
-    f.push({ name: "Kronos / forecast", says: pr > 0.6 ? "for" : pr < 0.4 ? "against" : "neutral", text: `Forecast: ${Math.round(x.forecast.prob_up * 100)}% chance of a higher close. ${ctx.kronosProven ? "Its record passes the gate." : "Its record does not pass the gate (30 scored, 55% hits, Brier under 0.22), so it is shown for information."}`,
-      weight: ctx.kronosProven ? "counted" : "not counted", points: ctx.kronosProven ? (pr > 0.6 ? 6 : pr < 0.4 ? -6 : 0) : 0 }); }
+    // A forecast model is no longer asked for direction (no model of this kind has shown it can tell): it gives the range.
+    const fx = x.forecast as { prob_up: number; band_pct?: number; pred_len?: number; interval?: string };
+    f.push({ name: "Forecast range", says: "neutral", text: `${fx.band_pct ? `Expected range: about ${Math.round(fx.band_pct * 10) / 10}% wide over the next ${fx.pred_len ?? "?"} ${fx.interval === "1d" ? "sessions" : "bars"} (10-90% band). ` : ""}The forecast's direction (${Math.round((pr) * 100)}% for this side) is not counted: forecasts are used for the size of the move only. ${ctx.range?.text ?? ""}`.trim(),
+      weight: "not counted", points: 0 }); }
   if (x.ml && x.ml.decision !== "HOLD") { const agree = (x.ml.decision === "BUY") === long;
     f.push({ name: "ML model", says: agree ? "for" : "against", text: `${x.ml.decision} at ${Math.round(x.ml.confidence * 100)}% confidence. ${x.ml.proven ? "The model has a proven out-of-sample edge." : "The model has no proven edge, so it is shown for information."}`, weight: x.ml.proven ? "counted" : "not counted", points: x.ml.proven ? (agree ? 8 : -8) : 0 }); }
   if (x.thesis) f.push({ name: "Research", says: "neutral", text: x.thesis, weight: "not counted", points: 0 });

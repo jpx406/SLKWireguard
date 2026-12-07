@@ -24,7 +24,7 @@ In swing mode:
 - Only swing plans are traded automatically: long, stop 2 × daily ATR, target at least 3R, held up to 20 sessions. Positions stay open overnight; nothing is closed at the end of the day.
 - Day-trade plans and candle signals are not traded automatically. The reason is written in the risk log.
 - The intraday routines (pre-market, pre-open, open, midday, power hour) do not run. The after-close swing scan is switched on once, the first time the desk runs in swing mode. It costs one Claude scan per trading day.
-- The menu hides the screens that exist for day trading: Monitor, Options Flow, ML Signals, Kronos, Replay and Crypto. The app opens on Invest.
+- The menu hides the screens that exist for day trading: Monitor, Options Flow, ML Signals, Replay and Crypto. The app opens on Invest.
 - Manual orders are held by default (no end-of-day close). You can still place any order by hand.
 
 To get day trading back: Invest (or any screen with the desk line) › **Change** › Mode › "Day trading and swing". The hidden screens return at once, without a reload.
@@ -428,6 +428,15 @@ Why not a copy-trading app: dub, Autopilot, eToro and Invo copy other people's a
 * **Instant (built-in) forecast:** a block bootstrap of the symbol's own returns computed in the Worker, free and immediate; also the automatic fallback when a Kronos run fails, and the baseline Kronos is scored against (track record per model).
 * **How a run gets its inputs:** `setup/setup-agent.mjs` downloads the Kronos weights (about 115 MB) from Hugging Face on your computer and uploads them once to your Anthropic workspace's Files API; each run mounts them, and the desk sends the price bars as a CSV. The sandbox therefore needs neither huggingface.co nor Yahoo, only PyPI for torch. Until the weights are uploaded, a run tries Hugging Face from the sandbox and, when that fails, shows the built-in forecast with the reason.
 * **If a row says "Kronos did not return a forecast":** run `node setup\setup-agent.mjs` again and check that it prints four `Kronos weights:` lines ending in `uploaded` or `already uploaded`. The desk notices the weights within five minutes; no redeploy is needed for that.
+
+**The range job (what the forecasts are for now).** A forecast is no longer asked "up or down?": no model of this kind has shown it can tell, and the desk no longer counts a forecast's direction anywhere. It is asked how far the price is likely to travel, which can be checked and which a swing desk can use.
+
+- After every scan the desk makes a 20-session range for each swing pick: the free built-in one always, and Kronos on the first 3 (a paid run each; the number is a setting, 0 turns Kronos off).
+- Both models are scored on the same bars: how often the price landed inside the 10-90% band (80% is right) and the interval score (narrow and right beats wide and right). The Kronos page shows the table.
+- A range changes a trade only from a model with a record: 30 scored daily forecasts. Kronos is used only while it beats the built-in model on paired forecasts; otherwise the built-in range is used, scaled so that 80% of past outcomes would have landed inside.
+- What it may do to a swing plan: widen the stop by up to 1.5 times when it expects clearly more movement than the stock has shown lately (the size shrinks with it), and skip a plan whose target has under 2% chance of being reached. The order note shows the chance of reaching the target and of touching the stop. Skips are in the risk log under "range".
+- Settings: Desk limits › Change › "Forecast range may widen a swing stop…" and the two numbers under "Forecast range (swing plans)".
+- In swing mode the Kronos screen stays in the menu (Lab › Kronos).
 
 ## Crypto desk (24/7, linked to the FOMO app)
 

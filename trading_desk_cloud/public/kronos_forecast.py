@@ -107,6 +107,15 @@ def main():
         "max_up_pct": round(float((P[:, :, 1].max(axis=1).mean() - last) / last * 100), 3), "max_down_pct": round(float((P[:, :, 2].min(axis=1).mean() - last) / last * 100), 3),
         "band_pct": round(float((p90[-1] - p10[-1]) / last * 100), 3), "elapsed_s": round(time.time() - t0, 1),
     }
+    # The range job: how far each sampled future travelled at its best and at its worst (in % of the last close, both
+    # positive), at the 50 / 75 / 90 / 95 / 97.5% points, and how much the stock has really moved per bar lately.
+    qs = [50, 75, 90, 95, 97.5]
+    ups = (P[:, :, 1].max(axis=1) - last) / last * 100
+    downs = (last - P[:, :, 2].min(axis=1)) / last * 100
+    out["up_q"] = [round(float(max(0.0, np.percentile(ups, q))), 3) for q in qs]
+    out["down_q"] = [round(float(max(0.0, np.percentile(downs, q))), 3) for q in qs]
+    hist = np.diff(np.log(df["close"].values[-21:].astype(float)))
+    out["hist_sigma_pct"] = round(float(hist.std() * 100), 4) if len(hist) >= 10 else None
     s = json.dumps(out)
     if a.out:
         with open(a.out, "w") as f:
