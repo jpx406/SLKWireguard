@@ -37,8 +37,8 @@ button { font: inherit; color: var(--ink); background: var(--panel); border: 1px
 button:hover { border-color: var(--ink); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.stage { position: relative; border-radius: 16px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, var(--stage-a), var(--stage-b)); aspect-ratio: 16 / 7.4; max-width: 100%; box-shadow: 0 24px 60px -30px rgba(5, 10, 20, .7); }
-@media (max-width: 700px) { .stage { aspect-ratio: 4 / 3.9; } }
+.stage { position: relative; border-radius: 16px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, var(--stage-a), var(--stage-b)); aspect-ratio: 16 / 8.6; max-width: 100%; box-shadow: 0 24px 60px -30px rgba(5, 10, 20, .7); }
+@media (max-width: 700px) { .stage { aspect-ratio: 4 / 5.2; } }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .hud { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .lbl { position: absolute; transform: translate(-50%, -100%); padding: 5px 10px 6px; border-radius: 8px; background: var(--stage-chip); border: 1px solid var(--stage-line); color: var(--stage-ink); text-align: center; white-space: nowrap; pointer-events: auto; cursor: pointer; font: inherit; min-height: 0; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -46,6 +46,19 @@ button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-c
 .lbl.on { border-color: var(--stage-ink); box-shadow: 0 0 0 1px var(--stage-ink); }
 .lbl b { display: block; font-family: var(--display); font-size: 0.86rem; font-weight: 700; line-height: 1.15; }
 .lbl span { display: block; font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.09em; margin-top: 1px; }
+.chat { position: absolute; transform: translate(-50%, -100%); width: 258px; padding: 8px 10px 10px; border-radius: 12px; background: rgba(8, 13, 24, .88); border: 1px solid var(--stage-line); color: var(--stage-ink); font-size: 0.74rem; line-height: 1.3; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .8); }
+.chat[hidden] { display: none; }
+.chat-h { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--stage-muted); margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+.chat-h b { color: var(--stage-ink); }
+.chat ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chat li { max-width: 90%; padding: 4px 8px 5px; border-radius: 9px 9px 9px 2px; background: rgba(160, 185, 220, .13); align-self: flex-start; animation: chat-pop .22s ease-out; }
+.chat li b { display: block; font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stage-muted); font-weight: 600; }
+.chat li.bull { background: rgba(52, 211, 153, .22); } .chat li.bull b { color: #6ee7b0; }
+.chat li.bear { align-self: flex-end; border-radius: 9px 9px 2px 9px; background: rgba(255, 107, 87, .22); } .chat li.bear b { color: #ff9a8a; }
+.chat li.boss { background: rgba(167, 139, 250, .3); font-weight: 600; } .chat li.boss b { color: #c4b0ff; }
+@keyframes chat-pop { from { opacity: 0; transform: translateY(6px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .chat li { animation: none; } }
+@media (max-width: 700px) { .chat { left: 50% !important; top: 8px !important; transform: translateX(-50%); width: min(94%, 300px); font-size: 0.7rem; } }
 .bin { position: absolute; transform: translate(-50%, 0); font-family: var(--mono); font-size: 0.66rem; color: var(--stage-muted); white-space: nowrap; }
 .tally { position: absolute; left: 16px; top: 14px; display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .tally div { background: var(--stage-chip); border: 1px solid var(--stage-line); border-radius: 10px; padding: 7px 12px; color: var(--stage-muted); font-size: 0.72rem; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -136,10 +149,10 @@ const STATIONS = [
     title: "Swing model: the machine-learning check", who: "A neural network and boosted decision trees, trained on daily price history",
     text: "Two models read the pick's chart the way a swing trader would: the 200-day trend, the 52-week range, momentum over three and six months, the volatility regime, the state of the market. They answer one question: will the price move 2 ATR up before 2 ATR down within 20 sessions? They may stop a pick only while they have a proven edge on data they never saw, and only when they are confident against it.",
     facts: [["Can it stop a trade?", "Only with a proven edge and 70% confidence against the pick"], ["Otherwise", "It watches: every read is logged and settled after 20 sessions"], ["Retrained", "Every Sunday, then re-scored on what came after"]] },
-  { id: "deep", x: 3.5, w: 5.4, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 2700, stopP: 0.45,
+  { id: "deep", x: 3.5, w: 5.4, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 6800, stopP: 0.45,
     reasons: ["manager rated Hold", "trader did not say Buy", "manager rated Underweight", "summary and report disagree"],
     title: "Debate room: Deep Analysis", who: "TradingAgents: nine roles played by agents in the sandbox",
-    text: "Four analysts write reports on the market, the news, the fundamentals and the sentiment. A bull and a bear argue over them for two rounds. A trader proposes an action, the risk desk comments, and a manager gives the rating. The pick stays on the line only if the manager says Buy or Overweight and the trader says Buy.",
+    text: "Four analysts write reports on the market, the news, the fundamentals and the sentiment. A bull and a bear argue over them for two rounds (watch them go at it; the chat above the room shows the exchange). A trader proposes an action, the risk desk comments, and a manager gives the rating. The pick stays on the line only if the manager says Buy or Overweight and the trader says Buy.",
     facts: [["Cost", "About fifteen model calls per stock; up to 5 stocks per scan"], ["Fresh for", "3 days, and only within 7% of the price it was made at"], ["Size", "Half until 20 ratings have been checked against SPY"]] },
   { id: "gate", x: 9.0, w: 3, name: "Risk gate", kind: "code", badge: "CODE", workers: ["limits", "stop and target", "size"], ms: 800, stopP: 0.15,
     reasons: ["5 positions already open", "daily loss halt", "risk too small after the position cap", "second entry on this symbol today"],
@@ -223,7 +236,7 @@ function figure(kind, col, i) { // an agent is a person in a vest and a hard hat
     const armL = cyl(0.045, 0.04, 0.36, vest, -0.2, 0.6, 0.03, g), armR = cyl(0.045, 0.04, 0.36, vest, 0.2, 0.6, 0.03, g); armL.rotation.z = -0.18; armR.rotation.z = 0.18; armL.rotation.x = armR.rotation.x = -0.25;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 20, 16), skin); head.position.y = 0.95; g.add(head);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), hat); dome.position.y = 0.975; g.add(dome); cyl(0.155, 0.155, 0.018, hat, 0, 0.98, 0.03, g);
-    g.userData = { m: vest, idle: 0, on: 0.85, person: true, armR };
+    g.userData = { m: vest, idle: 0, on: 0.85, person: true, armR, armL };
   } else {
     const body = mat(0x1a2333, { roughness: 0.45, metalness: 0.5 }), scr = new THREE.MeshStandardMaterial({ color: 0x05080f, emissive: 0xffffff, emissiveMap: screenTex(kind, css), emissiveIntensity: 0.5, roughness: 0.25 });
     if (kind === "model") { // a workstation: desk, tower and a monitor showing the forecast band
@@ -254,7 +267,7 @@ for (const st of STATIONS) {
   // the platform behind the belt and the workers on it
   const n = st.workers.length, person = st.kind === "agent" || st.kind === "multi", span = Math.min(st.w - 0.4, (n - 1) * (person ? 0.68 : 1.2)), figs = [];
   box(Math.max(st.w, span + 1.2), GAL, 1.4, mat(0x1a2740, { roughness: 0.7 }), 0, GAL / 2, GAL_Z, g); box(Math.max(st.w, span + 1.2) + 0.04, 0.05, 0.05, stripM, 0, GAL, GAL_Z + 0.7, g);
-  for (let i = 0; i < n; i++) { const f = figure(st.kind, col, i + st.x | 0); f.scale.setScalar(person ? 1.6 : 1.8); f.position.set(n === 1 ? 0 : -span / 2 + (span * i) / (n - 1), GAL, GAL_Z); g.add(f); figs.push(f); }
+  for (let i = 0; i < n; i++) { const f = figure(st.kind, col, i + st.x | 0); f.scale.setScalar(person ? 1.6 : 1.8); f.position.set(n === 1 ? 0 : -span / 2 + (span * i) / (n - 1), GAL, GAL_Z); f.userData.baseX = f.position.x; g.add(f); figs.push(f); }
   if (st.id === "deep") { // the glass room around the debate
     const glass = new THREE.Mesh(new THREE.BoxGeometry(st.w + 1.0, 1.9, 1.4), new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.1, roughness: 0.1, metalness: 0.2, depthWrite: false })); glass.position.set(0, GAL + 0.95, GAL_Z); g.add(glass);
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(glass.geometry), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.55 })); edges.position.copy(glass.position); g.add(edges); }
@@ -271,7 +284,9 @@ for (const st of STATIONS) {
     for (const dx of [-1.6, 0, 1.6]) box(0.12, 3.0, 0.12, rackM, dx, 1.5, RACK_Z, g);
     for (const y of [0.7, 1.6, 2.5]) box(3.4, 0.08, 1.1, rackM, 0, y, RACK_Z, g);
   }
-  S3[st.id] = { g, stripM, coneM, lamp, figs, pusher, busy: 0, push: 0 };
+  let sparks = null;
+  if (st.id === "deep") { sparks = []; for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), new THREE.MeshBasicMaterial({ color: i % 2 ? HEX.hazard : HEX.stop })); m.visible = false; g.add(m); sparks.push(m); } }
+  S3[st.id] = { g, stripM, coneM, lamp, figs, pusher, sparks, busy: 0, push: 0 };
 }
 // quality control: a tower with a turning ring, and the feedback line on the floor
 const QCP = new THREE.Vector3(6.3, 0, 6.9), qcG = new THREE.Group(); qcG.position.copy(QCP); scene.add(qcG);
@@ -304,8 +319,8 @@ function fit() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h;
   // far enough back that the whole line (about 34 units long) fits the width
-  narrow = w < 560 && !reduce; TARGET.y = narrow ? 2.9 : 1.5; const half = narrow ? 8.2 : 17.9, vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect), dist = half / Math.tan(hfov / 2);
-  const dir = new THREE.Vector3(0.05, 0.62, 1).normalize(); camera.position.copy(TARGET).addScaledVector(dir, dist); camera.far = dist * 4; camera.updateProjectionMatrix(); camera.lookAt(TARGET); if (controls) controls.update(); userMoved = false;
+  narrow = w < 560 && !reduce; TARGET.y = 1.5; const half = narrow ? 8.2 : 17.9, vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect), dist = half / Math.tan(hfov / 2);
+  const dir = new THREE.Vector3(0.05, 0.62, 1).normalize(); camera.position.copy(TARGET).addScaledVector(dir, dist); camera.far = dist * 4; camera.setViewOffset(w, h, 0, -Math.round(h * (narrow ? 0.2 : 0.09)), w, h); /* the scene sits lower, leaving room for the debate chat above it */ camera.updateProjectionMatrix(); camera.lookAt(TARGET); if (controls) controls.update(); userMoved = false;
 }
 new ResizeObserver(fit).observe(stage); fit();
 
@@ -323,20 +338,38 @@ function spawn(next = 1, x = STATIONS[0].x) { const tk = TICKERS[seq++ % TICKERS
 function kill(c) { scene.remove(c.mesh); c.m.tex.dispose(); for (const k of new Set(c.m.list)) k.dispose(); c.dead = true; }
 function orb(from, to, col, ms) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshBasicMaterial({ color: col })); m.position.copy(from); linAll(m); scene.add(m); orbs.push({ m, from: from.clone(), to: to.clone(), t0: t, ms }); }
 function tally() { $("nIn").textContent = counts.in; $("nStop").textContent = counts.stop; $("nOut").textContent = counts.out; for (const id in binLabels) binLabels[id].textContent = `${stopBy[id] || 0} stopped`; }
+// The debate, as a short exchange. Roles are indexes into the debate room's workers.
+const pick = (a) => a[Math.floor(Math.random() * a.length)], DEB_ROLE = STATIONS.find((x) => x.id === "deep").workers;
+const DEB = {
+  analyst: [[0, ["Uptrend intact, above the 50-day.", "Higher lows for six weeks.", "Holding the 21-day average."]], [1, ["No bad headlines this week.", "New product news, well received.", "Quiet tape. No surprises."]], [2, ["Revenue up, debt is fine.", "Margins steady last quarter.", "Cash flow covers the buyback."]], [3, ["Crowd is positive, not euphoric.", "Short interest is falling.", "Options lean bullish."]]],
+  open: [["Clean breakout on volume. Buy it!", "Stretched! You're chasing."], ["Pullback to support. A gift!", "Support breaks all the time."], ["Stronger than SPY all month. A leader!", "Leaders fall hardest."]],
+  yes: [["The stop is 2 ATR away. Risk is defined!", "...Fine. But keep it small."], ["Trend, volume, catalyst. What more?!", "Hm. I can't fault the stop."]],
+  no: [["It can run another 10%!", "Into earnings? No way!"], ["The chart says GO!", "The filing says STOP. Read it!"], ["You said that last time!", "And last time I was right."]],
+};
+function debateScript(stop) { const a = pick(DEB.analyst), o = pick(DEB.open), r = pick(stop ? DEB.no : DEB.yes);
+  return [[a[0], pick(a[1])], [4, o[0]], [5, o[1]], [4, r[0]], [5, r[1]], [6, stop ? pick(["I pass on this one.", "Not at this price."]) : pick(["I say Buy.", "Buy. Entry on the trigger."])],
+    [7, stop ? "Too much event risk for a 20-day hold." : "Half size until the record is in."], [8, stop ? "Rating: Hold. Off the line." : pick(["Rating: Buy. Send it on.", "Rating: Overweight. Go."])]]; }
+const chat = document.createElement("div"); chat.className = "chat"; chat.hidden = true; chat.setAttribute("aria-hidden", "true");
+const chatH = document.createElement("div"); chatH.className = "chat-h"; const chatL = document.createElement("ol"); chat.append(chatH, chatL); hud.append(chat);
+const chatPos = new THREE.Vector3(STATIONS.find((x) => x.id === "deep").x + 0.7, GAL + 3.3, GAL_Z); let chatFor = null, chatN = 0, chatHide = 0;
+function chatOpen(c) { chatFor = c; chatN = 0; chatL.textContent = ""; chatH.textContent = ""; const a = document.createElement("span"); a.textContent = "Debate room · live"; const b = document.createElement("b"); b.textContent = c.tk; chatH.append(a, b); chat.hidden = false; chatHide = 0; }
+function chatSay(role, text) { const li = document.createElement("li"); li.className = role === 4 ? "bull" : role === 5 ? "bear" : role === 8 ? "boss" : ""; const w = document.createElement("b"); w.textContent = DEB_ROLE[role]; li.append(w, text); chatL.append(li); while (chatL.children.length > 4) chatL.firstChild.remove(); }
 const SLOTS = []; for (const y of [0.74, 1.64, 2.54]) for (const dx of [-1.05, 0, 1.05]) SLOTS.push(new THREE.Vector3(STATIONS[LAST].x + dx, y + CR.h / 2, RACK_Z));
 function step(dt) {
   t += dt;
-  if (t >= nextSpawn) { const c = spawn(); log(c.tk, true, "picked by the swing scan"); nextSpawn = t + 2600; S3.scan.pulse = t + 700; }
+  if (t >= nextSpawn) { if (crates.some((k) => (k.phase === "move" || k.phase === "work") && k.mesh.position.x < STATIONS[0].x + 1.3)) nextSpawn = t + 300; else { const c = spawn(); log(c.tk, true, "picked by the swing scan"); nextSpawn = t + 2600; S3.scan.pulse = t + 700; } }
   if (t >= nextGrade) { const st = STATIONS[Math.floor(Math.random() * LAST)]; orb(new THREE.Vector3(QCP.x, 0.3, QCP.z), new THREE.Vector3(st.x - st.w / 2 - 0.35, 0.3, QCP.z), HEX.qc, 1200); nextGrade = t + 1500; }
   for (const c of crates) {
     const p = c.mesh.position;
-    if (c.phase === "move") { const st = STATIONS[c.next], tx = st.id === "paper" ? st.x - 0.4 : st.x; p.x = Math.min(tx, p.x + 0.0026 * dt);
+    if (c.phase === "move") { const st = STATIONS[c.next], tx = st.id === "paper" ? st.x - 0.4 : st.x; let lim = tx; for (const o of crates) if (o !== c && (o.phase === "move" || o.phase === "work") && o.mesh.position.x > p.x && o.mesh.position.x - 1.2 < lim) lim = o.mesh.position.x - 1.2; // crates queue behind a busy station
+      p.x = Math.max(p.x, Math.min(lim, p.x + 0.0026 * dt));
       if (p.x >= tx) { if (st.id === "paper") { if (shelf.length >= SLOTS.length) { const old = shelf.shift(); const win = Math.random() < 0.5; orb(old.mesh.position, new THREE.Vector3(QCP.x, 2.2, QCP.z), win ? HEX.qc : HEX.stop, 1100); kill(old); shelf.forEach((s, i) => { s.slot = i; }); }
           c.phase = "shelve"; c.slot = shelf.length; shelf.push(c); c.from = p.clone(); c.start = t; counts.out++; log(c.tk, true, "order placed on the paper account"); S3.paper.pulse = t + 900; }
-        else { c.phase = "work"; c.start = t; c.until = t + st.ms; S3[st.id].busy++; } } }
+        else { c.phase = "work"; c.start = t; c.until = t + st.ms; c.stop = Math.random() < st.stopP; S3[st.id].busy++; if (st.id === "deep") { c.script = debateScript(c.stop); chatOpen(c); } } } }
     else if (c.phase === "work") { const st = STATIONS[c.next];
       if (t >= c.until) { S3[st.id].busy--;
-        if (Math.random() < st.stopP) { c.phase = "push"; c.start = t; S3[st.id].push = t; counts.stop++; stopBy[st.id] = (stopBy[st.id] || 0) + 1; log(c.tk, false, `${st.name}: ${st.reasons[Math.floor(Math.random() * st.reasons.length)]}`); }
+        if (st.id === "deep" && chatFor === c) { chatFor = null; chatHide = t + 1500; }
+        if (c.stop) { c.phase = "push"; c.start = t; S3[st.id].push = t; counts.stop++; stopBy[st.id] = (stopBy[st.id] || 0) + 1; log(c.tk, false, `${st.name}: ${st.id === "deep" ? "manager rated Hold" : st.reasons[Math.floor(Math.random() * st.reasons.length)]}`); }
         else { c.phase = "move"; c.next++; if (st.id === "deep") log(c.tk, true, "debate agrees: manager Buy, trader Buy"); } } }
     else if (c.phase === "push") { const f = (t - c.start) / 1500; // off the belt, down the chute, into the bin
       if (f < 0.25) p.z = (f / 0.25) * 0.9; else if (f < 0.75) { const k = (f - 0.25) / 0.5; p.z = 0.9 + k * (BIN_Z - 0.9); p.y = CRATE_Y - k * k * (CRATE_Y - 0.42); c.mesh.rotation.x = k * 0.5; }
@@ -352,6 +385,23 @@ function step(dt) {
     s.cur = (s.cur ?? 0) + (a - (s.cur ?? 0)) * Math.min(1, dt / 160);
     s.stripM.emissiveIntensity = 0.6 + s.cur * 1.1; s.coneM.opacity = s.cur * 0.2; s.lamp.intensity = s.cur * 1.6;
     let act = -1; if (s.busy > 0) { const c = crates.find((k) => k.phase === "work" && STATIONS[k.next] === st); if (c) act = Math.floor(Math.min(0.999, (t - c.start) / st.ms) * st.workers.length); } else if (on) act = Math.floor((t / 240) % st.workers.length);
+    let fight = false, line = -1;
+    if (st.id === "deep") { // who is speaking comes from the script; the bull and the bear square up when it is their turn
+      if (chatFor && chatFor.phase === "work") { line = Math.min(chatFor.script.length - 1, Math.floor(((t - chatFor.start) / st.ms) * chatFor.script.length)); while (chatN <= line) { chatSay(chatFor.script[chatN][0], chatFor.script[chatN][1]); chatN++; } act = chatFor.script[line][0]; fight = act === 4 || act === 5; }
+      else { act = -1; if (chatHide && t >= chatHide) { chat.hidden = true; chatHide = 0; } }
+      const k = Math.min(1, dt / 110), bx = s.figs[4].userData.baseX, rx = s.figs[5].userData.baseX, sx = act >= 0 ? s.figs[act].userData.baseX : 0;
+      s.figs.forEach((f, i) => { const u = f.userData, me = i === act, duel = fight && (i === 4 || i === 5), toward = i === 4 ? 1 : -1;
+        let ry = 0, rz = 0, x = u.baseX, aR = -0.25, aL = -0.25;
+        if (act >= 0 && !me) ry = Math.max(-1, Math.min(1, (sx - u.baseX) * 0.9));
+        if (duel) { ry = toward * 1.25; if (me) { x += toward * 0.13 * Math.abs(Math.sin(t / 120)); rz = -toward * 0.1; aR = -2.3 + Math.sin(t / 70) * 0.55; aL = -2.3 + Math.cos(t / 70) * 0.55; } else { x += Math.sin(t / 38) * 0.018 - toward * 0.05; rz = toward * 0.13; aR = aL = -1.0; } }
+        else if (me) { aR = -1.9 + Math.sin(t / 95) * 0.45; aL = i === 8 ? -1.9 + Math.cos(t / 95) * 0.45 : -0.5; }
+        else if (fight) { aR = aL = -0.25 + Math.max(0, Math.sin(t / 160 + i)) * -0.5; } // the others fidget while the two argue
+        f.rotation.y += (ry - f.rotation.y) * k; f.rotation.z += (rz - f.rotation.z) * k; f.position.x += (x - f.position.x) * Math.min(1, dt / 60);
+        u.armR.rotation.x += (aR - u.armR.rotation.x) * k; u.armL.rotation.x += (aL - u.armL.rotation.x) * k;
+        f.position.y = GAL + (me ? Math.abs(Math.sin(t / (duel ? 85 : 130))) * (duel ? 0.11 : 0.06) : 0);
+        u.m.emissiveIntensity += ((me ? u.on : duel ? 0.3 : u.idle) - u.m.emissiveIntensity) * k; });
+      s.sparks.forEach((m, i) => { m.visible = fight; if (!fight) return; const ph = (t / 420 + i / s.sparks.length) % 1, a = (i / s.sparks.length) * Math.PI * 2 + t / 600; m.position.set((bx + rx) / 2 + Math.cos(a) * ph * 0.5, GAL + 1.25 + Math.sin(a) * ph * 0.5, GAL_Z + 0.25); m.scale.setScalar(1.3 * (1 - ph)); m.rotation.z = a; });
+    } else
     s.figs.forEach((f, i) => { const u = f.userData, tgt = i === act ? u.on : u.idle; u.m.emissiveIntensity += (tgt - u.m.emissiveIntensity) * Math.min(1, dt / 120); if (u.person) { f.position.y = GAL + (i === act ? Math.abs(Math.sin(t / 130)) * 0.06 : 0); u.armR.rotation.x += ((i === act ? -1.5 + Math.sin(t / 110) * 0.35 : -0.25) - u.armR.rotation.x) * Math.min(1, dt / 140); } });
     if (s.pusher) { const f = (t - s.push) / 600; s.pusher.position.z = -0.85 + (s.push && f < 1 ? Math.sin(f * Math.PI) * 1.2 : 0); } }
   for (const m of marks) { m.position.x += 0.0026 * dt; if (m.position.x > X1) m.position.x -= X1 - X0; }
@@ -361,13 +411,14 @@ function draw() {
   if (controls) controls.update();
   renderer.render(scene, camera);
   const w = stage.clientWidth, h = stage.clientHeight, v = new THREE.Vector3();
+  if (!chat.hidden) { v.copy(chatPos).project(camera); if (v.z < 1) { chat.style.left = `${Math.max(140, Math.min(w - 140, (v.x * 0.5 + 0.5) * w)).toFixed(1)}px`; chat.style.top = `${Math.max(chat.offsetHeight + 6, (-v.y * 0.5 + 0.5) * h).toFixed(1)}px`; } }
   for (const l of labels) { v.copy(l.pos).project(camera); const vis = v.z < 1 && v.x > -1.15 && v.x < 1.15; l.el.hidden = !vis; if (vis) { l.el.style.left = `${((v.x * 0.5 + 0.5) * w).toFixed(1)}px`; l.el.style.top = `${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px`; } }
 }
 function frame(now) { const dt = Math.min(60, now - last); last = now; if (running) { step(dt * speed); if (!userMoved && !reduce) { const px = narrow ? Math.sin(now / 7000) * 11.2 : 0; camera.position.x += px - TARGET.x; TARGET.x = px; const a = narrow ? 0 : Math.sin(now / 9000) * 0.1, d = camera.position.distanceTo(TARGET), y = camera.position.y - TARGET.y, r = Math.sqrt(Math.max(0.01, d * d - y * y)); camera.position.set(TARGET.x + Math.sin(a + 0.05) * r, camera.position.y, TARGET.z + Math.cos(a + 0.05) * r); camera.lookAt(TARGET); } }
   draw(); requestAnimationFrame(frame); }
 function setRun(on) { running = on; $("play").textContent = on ? "Pause" : "Play"; $("play").setAttribute("aria-pressed", String(on)); }
 function reset() { for (const c of crates) kill(c); crates = []; shelf = []; for (const o of orbs) scene.remove(o.m); orbs = []; t = 0; seq = 0; counts = { in: 0, stop: 0, out: 0 }; stopBy = {}; for (const id in S3) { S3[id].busy = 0; S3[id].push = 0; S3[id].pulse = 0; }
-  $("log").textContent = "";
+  $("log").textContent = ""; chatFor = null; chatHide = 0; chat.hidden = true;
   // a floor already at work: crates on the way to each machine and a few positions on the rack
   for (let i = LAST - 1; i >= 1; i--) spawn(i, STATIONS[i].x - STATIONS[i].w / 2 - 0.9 - i * 0.15);
   for (let i = 0; i < 3; i++) { const c = spawn(LAST, 0); c.phase = "stored"; c.slot = i; c.mesh.position.copy(SLOTS[i]); shelf.push(c); counts.out++; }
