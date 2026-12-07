@@ -15,6 +15,7 @@ import { isCrypto } from "../market";
 import { scoreGate } from "../strategy";
 import { summary as paperSummary } from "../paper";
 import { deepScorecard, scoreDeep } from "../deepscore";
+import { finalizeRedflag, listRedflags } from "../redflag";
 import { configContext, createSession, listAgentSkills, runTurn, syncConfigFile, CONFIG_MOUNT } from "../agent";
 import { DEFAULT_FILTERS, EXCHANGES, SECTORS, describeFilters, sanitizeFilters } from "../filters";
 import { RESULT_FORMAT, SLOTS, ensureBriefSchema, finalizeBriefs, getAutopilot, getScanFilters, CALENDAR, isTradingDay, nyNow, startBrief, type Autopilot, type SlotId } from "../briefs";
@@ -194,11 +195,11 @@ export async function scanRoutes(c: Ctx): Promise<Response | null> {
 
   // ---- Deep Analysis (TradingAgents in the sandbox)
   if (path === "/deep" && m === "GET") {
-    if (agentReady) { await finalizeDeep(env); await deepAfterBriefs(env); }
+    if (agentReady) { await finalizeDeep(env); await deepAfterBriefs(env); try { await finalizeRedflag(env); } catch { /* shown next time */ } }
     const ds = await getSettings(env.DB);
     // Scorecard: ratings whose 5 / 10 / 20-session horizons have passed are checked against what the price did.
     let scorecard: unknown = null; try { await scoreDeep(env.DB, 4); scorecard = await deepScorecard(env.DB); } catch { scorecard = null; }
-    return json({ runs: await listDeep(env.DB), ratings: await latestRatings(env.DB), ready: agentReady && !!env.VAULT_ID, vault: !!env.VAULT_ID, deep_min_score: ds.deep_min_score, deep_max_per_brief: ds.deep_max_per_brief, scorecard });
+    return json({ runs: await listDeep(env.DB), ratings: await latestRatings(env.DB), ready: agentReady && !!env.VAULT_ID, vault: !!env.VAULT_ID, deep_min_score: ds.deep_min_score, deep_max_per_brief: ds.deep_max_per_brief, scorecard, redflags: await listRedflags(env.DB) });
   }
   if (path === "/deep/run" && m === "POST") {
     if (!env.AGENT_ID || !env.ENVIRONMENT_ID || !env.ANTHROPIC_API_KEY) return bad("Agent not configured.", 503);

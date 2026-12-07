@@ -1,7 +1,8 @@
 // Paper trading: simulated accounts per user, bracket orders (entry + stop-loss + take-profit),
 // and an engine that fills them against 1-minute bars. No real broker is involved anywhere.
-import { deepDecision } from "./deepmap";
-import { deepGate } from "./deepscore";
+import { deepDecision, swingGate, type GateVerdict } from "./deepmap";
+import { deepGate, logGate } from "./deepscore";
+import { redflagFor, type RedflagState } from "./redflag";
 import { candles, isCrypto, latestPrice } from "./market";
 import { activeRules, ruleBlocks } from "./strategy";
 import { kellyRead, marketRegime, riskLog, type RegimeRead } from "./risk";
@@ -562,7 +563,7 @@ type Pick = { size_mult?: number; symbol?: string; bias?: string; score?: number
 export const isCopyPick = (slot: string, p: { sources?: { type?: string }[] | null }) => slot === "winners" || (Array.isArray(p.sources) && p.sources.some((x) => /insider|fund|13f|congress|politic|senat/i.test(String(x?.type || ""))));
 
 /** Place paper orders from finished briefs for every account with auto-trade on (once per brief). */
-export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boolean } = {}) {
+export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boolean; agentReady?: boolean } = {}) {
   await ensurePaper(db);
   const ny = nyNow();
   let briefs: { id: string; data: string | null; label: string; slot: string; finished_at: string | null }[] = [];
@@ -572,14 +573,15 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
   if (!briefs.length) return;
   // The debate gate: a swing plan is traded only after a fresh Deep Analysis agrees. A brief whose analyses are still
   // running waits (up to two hours); the swing scan runs after the close, so nothing is lost by waiting.
-  const gateOn = (await deskConfig(db)).swing_requires_deep && !!opts.deepReady, verdicts = new Map<string, DeepVerdict>();
-  if (gateOn) {
+  const gcfg = await deskConfig(db), gateOn = gcfg.swing_requires_deep && !!opts.deepReady, flagOn = gcfg.swing_redflag && !!opts.agentReady, verdicts = new Map<string, DeepVerdict>(), flagsOf = new Map<string, RedflagState>();
+  if (gateOn || flagOn) {
     const ready: typeof briefs = [];
     for (const b of briefs) {
       let syms: string[] = []; try { syms = ((JSON.parse(b.data || "{}")?.picks ?? []) as Pick[]).filter((p) => p.horizon === "swing" || isCopyPick(b.slot, p)).map((p) => String(p.symbol || "").toUpperCase()).filter(Boolean); } catch { syms = []; }
       const ageMin = b.finished_at ? (Date.now() - Date.parse(b.finished_at.replace(" ", "T") + "Z")) / 60000 : 999;
       let waiting = syms.length > 0 && ageMin < 6; // give the desk a few minutes to start the analyses
-      for (const sym of syms) { const v = await deepVerdict(db, sym); verdicts.set(sym, v); if (v.state === "running") waiting = true; }
+      if (gateOn) for (const sym of syms) { const v = await deepVerdict(db, sym); verdicts.set(sym, v); if (v.state === "running") waiting = true; }
+      if (flagOn && syms.length) { const f = await redflagFor(db, b.id); flagsOf.set(b.id, f); if (f.state === "running") waiting = true; }
       if (waiting && ageMin < 120) continue;
       ready.push(b);
     }
@@ -608,14 +610,18 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
     const paused = edge ? (["day", "swing"] as Horizon[]).filter((h) => edge[h].paused && picks.some((p) => hz(p) === h)) : [];
     if (paused.length) { for (const a of accounts) for (const h of paused) await riskLog(db, a.user, "*", "edge-guard", edge![h].text); for (const h of paused) await queueAlert(db, guardAlert(h, edge![h].text, ny.date)); picks = picks.filter((p) => !paused.includes(hz(p))); }
     if (pol.swing_long_only) picks = picks.filter((p) => !(hz(p) === "swing" && /short/i.test(p.bias || "") && !isCrypto(String(p.symbol || ""))));
-    if (gateOn) {
-      const kept: Pick[] = [];
+    if (gateOn || flagOn) {
+      // Two checks on every swing pick, and a record of each decision so the gate itself can be judged later
+      // (Deep Analysis › Did the gate help?). The red-flag check can only stop a trade; the debate must agree.
+      const kept: Pick[] = [], fl = flagOn ? flagsOf.get(b.id) ?? (await redflagFor(db, b.id)) : null;
+      if (fl && fl.state !== "done" && picks.some((p) => hz(p) === "swing")) for (const a of accounts) await riskLog(db, a.user, "*", "red-flag", `the red-flag check for this scan ${fl.state === "running" ? "did not finish in time" : fl.state === "error" ? `failed (${fl.error || "no answer"})` : "did not run"}: its picks are traded without it`);
       for (const p of picks) {
         if (hz(p) !== "swing" || isCrypto(String(p.symbol || ""))) { kept.push(p); continue; }
-        const sym = String(p.symbol || "").toUpperCase(), v = verdicts.get(sym) ?? (await deepVerdict(db, sym)), long = !/short/i.test(p.bias || "");
-        if (v.state === "done" && v.action === (long ? "long" : "short") && v.mult > 0) { kept.push({ ...p, size_mult: v.mult, setup: `${p.setup ?? ""} · Deep Analysis agrees (${v.rating}${v.mult < 1 ? `, ${Math.round(v.mult * 100)}% size` : ""})` }); continue; }
-        const why = v.state === "none" ? `no Deep Analysis for ${sym} (it runs on the best-scored picks of each scan)` : v.state === "running" ? `the Deep Analysis for ${sym} did not finish in time` : `Deep Analysis does not agree on ${sym}: ${v.why}`;
-        for (const a of accounts) await riskLog(db, a.user, sym, "debate-gate", `swing plan not traded: ${why}`);
+        const sym = String(p.symbol || "").toUpperCase(), long = !/short/i.test(p.bias || ""), flag = fl?.state === "done" ? fl.by[sym] ?? null : null;
+        const v = gateOn ? verdicts.get(sym) ?? (await deepVerdict(db, sym)) : null, g = swingGate({ symbol: sym, long, flag, debate: gateOn, verdict: v });
+        await logGate(db, b.id, sym, ny.date, g.decision, g.why);
+        if (g.decision === "approved") { kept.push(gateOn ? { ...p, size_mult: g.mult, setup: `${p.setup ?? ""} · Deep Analysis agrees (${v?.rating}${g.mult < 1 ? `, ${Math.round(g.mult * 100)}% size` : ""})` } : p); continue; }
+        for (const a of accounts) await riskLog(db, a.user, sym, g.decision === "redflag" ? "red-flag" : "debate-gate", `swing plan not traded: ${g.why}`);
       }
       picks = kept;
     }
@@ -777,14 +783,21 @@ export async function summary(db: D1Database, user: string) {
   };
 }
 
-type DeepVerdict = { state: "none" | "running" | "done"; action: "long" | "short" | "none"; mult: number; rating: string | null; why: string };
+const STALE_MOVE = 0.07; // a rating made 7% away from the current price no longer describes the trade
+type DeepVerdict = GateVerdict;
 /** What the latest Deep Analysis (last 5 days) says about a symbol, through the rating mapper and the scorecard weight. */
 async function deepVerdict(db: D1Database, symbol: string): Promise<DeepVerdict> {
   try {
-    const d = await db.prepare("SELECT status, rating, data FROM deep_runs WHERE symbol = ? AND day >= date('now', '-5 days') ORDER BY created_at DESC LIMIT 1").bind(symbol).first<{ status: string; rating: string | null; data: string | null }>();
+    // Fresh means: made in the last 3 days (a Friday rating still counts on Monday) and the price has not run away from it.
+    const d = await db.prepare("SELECT * FROM deep_runs WHERE symbol = ? AND day >= date('now', '-3 days') ORDER BY created_at DESC LIMIT 1").bind(symbol).first<{ status: string; rating: string | null; data: string | null; price_at_run?: number | null }>();
     if (!d) return { state: "none", action: "none", mult: 0, rating: null, why: "" };
     if (d.status === "starting" || d.status === "running") return { state: "running", action: "none", mult: 0, rating: null, why: "" };
-    const x = JSON.parse(d.data || "{}") as Record<string, unknown>, dec = deepDecision({ rating: d.rating, trader_action: String(x.trader_action || ""), text: `${x.summary || ""} ${x.position_note || ""}` });
+    if (d.status !== "done") return { state: "none", action: "none", mult: 0, rating: null, why: `the Deep Analysis for ${symbol} failed` };
+    const x = JSON.parse(d.data || "{}") as Record<string, unknown>;
+    if (x.rating_mismatch) return { state: "done", action: "none", mult: 0, rating: d.rating, why: `the summary and the report disagree (${String(x.rating_mismatch)})` };
+    if (d.price_at_run && d.price_at_run > 0) { let px = 0; try { px = await latestPrice(symbol); } catch { px = 0; }
+      if (px > 0 && Math.abs(px / d.price_at_run - 1) > STALE_MOVE) return { state: "none", action: "none", mult: 0, rating: d.rating, why: `the Deep Analysis for ${symbol} is out of date: the price has moved ${Math.round(Math.abs(px / d.price_at_run - 1) * 100)}% since it was made` }; }
+    const dec = deepDecision({ rating: d.rating, trader_action: String(x.trader_action || ""), text: `${x.summary || ""} ${x.position_note || ""}` });
     const g = await deepGate(db);
     return { state: "done", action: dec.action, mult: Math.round(dec.size_mult * g.mult * 1000) / 1000, rating: d.rating, why: dec.action === "none" ? dec.why : g.mult <= 0 ? g.text : dec.why };
   } catch { return { state: "none", action: "none", mult: 0, rating: null, why: "" }; }

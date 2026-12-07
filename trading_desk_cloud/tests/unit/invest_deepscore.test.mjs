@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { loadAll } from "./lib/bundle.mjs";
-const [{ trendOf, decide }, { forwardReturns, isHit, gateFrom }] = await loadAll(["invest", "deepscore"]);
+const [{ trendOf, decide }, { forwardReturns, isHit, gateFrom, wilsonLow, gateCompare }] = await loadAll(["invest", "deepscore"]);
 
 const D0 = Date.UTC(2025, 0, 1) / 1000;
 const bars = (closes) => closes.map((c, i) => ({ time: D0 + i * 86400, open: c, high: c * 1.01, low: c * 0.99, close: c }));
@@ -94,11 +94,26 @@ test("isHit: bullish ratings need a rise, bearish a fall, Hold a move under 3%",
   assert.equal(isHit("Sell", -1), true); assert.equal(isHit("Underweight", 1), false); assert.equal(isHit("Sell", 0), false);
   assert.equal(isHit("Hold", 2.9), true); assert.equal(isHit("Hold", -2.9), true); assert.equal(isHit("Hold", 3), false); assert.equal(isHit("Hold", -5), false);
 });
-test("gateFrom: half size until 10 are checked, off under 45%, full size from 55%", () => {
+test("gateFrom: half size until 20 are checked against SPY, off when clearly behind, full only when clearly ahead", () => {
   assert.equal(gateFrom(0, 0).mult, 0.5); assert.equal(gateFrom(0, 0).hit_pct, null);
-  assert.equal(gateFrom(9, 9).mult, 0.5, "nine perfect calls are still too few");
-  assert.equal(gateFrom(10, 4).mult, 0); assert.equal(gateFrom(100, 44).mult, 0);
-  assert.equal(gateFrom(100, 45).mult, 0.5); assert.equal(gateFrom(100, 54).mult, 0.5);
-  assert.equal(gateFrom(100, 55).mult, 1); assert.equal(gateFrom(10, 10).mult, 1);
-  const g = gateFrom(20, 12); assert.equal(g.n, 20); assert.equal(g.hit_pct, 60); assert.match(g.text, /60%/);
+  assert.equal(gateFrom(19, 19, 3).mult, 0.5, "nineteen perfect calls are still too few");
+  assert.equal(gateFrom(20, 8, -1).mult, 0, "40% beat SPY and the average is behind");
+  assert.equal(gateFrom(20, 8, 0.5).mult, 0.5, "few winners but the average is ahead: not switched off");
+  assert.equal(gateFrom(100, 55, 1).mult, 0.5, "55% of 100 is not clearly above a coin toss");
+  assert.equal(gateFrom(100, 62, 1).mult, 1); assert.equal(gateFrom(20, 15, 2).mult, 1);
+  assert.equal(gateFrom(100, 62, -0.2).mult, 0.5, "a high beat rate with a negative average is not full size");
+  const g = gateFrom(20, 12, 0.8); assert.equal(g.n, 20); assert.equal(g.hit_pct, 60); assert.match(g.text, /60%/); assert.match(g.text, /SPY/);
+});
+test("wilsonLow: the lower bound tightens with the sample", () => {
+  assert.equal(wilsonLow(0, 0), 0); assert.ok(wilsonLow(6, 10) < 0.5); assert.ok(wilsonLow(60, 100) > 0.5); assert.ok(wilsonLow(600, 1000) > wilsonLow(60, 100));
+});
+test("gateCompare: picks let through against picks stopped, by return against SPY", () => {
+  const row = (decision, r10, b10) => ({ decision, r10, b10, r20: null, b20: null });
+  const few = gateCompare([row("approved", 5, 1), row("debate", 1, 1)]);
+  assert.match(few.verdict, /Too early/); assert.equal(few.groups.length, 2); assert.equal(few.groups[0].d10.avg_excess, 4);
+  const good = gateCompare([...Array(20).fill(row("approved", 4, 1)), ...Array(12).fill(row("debate", 0, 1)), ...Array(8).fill(row("redflag", -3, 1))]);
+  assert.match(good.verdict, /has helped/); assert.equal(good.groups.find((g) => g.label === "Let through").d10.beat_pct, 100);
+  const bad = gateCompare([...Array(20).fill(row("approved", 0, 1)), ...Array(20).fill(row("debate", 5, 1))]);
+  assert.match(bad.verdict, /has not helped/);
+  assert.equal(gateCompare([row("approved", null, null)]).groups[0].d10.n, 0, "unscored picks are counted but not averaged");
 });

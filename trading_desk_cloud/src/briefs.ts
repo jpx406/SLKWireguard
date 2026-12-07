@@ -9,6 +9,8 @@ import { getSetting, getSettings, setSetting } from "./db";
 import { autoTradeNewBriefs, runEngine } from "./paper";
 import { DEFAULT_FILTERS, enforceFilters, filtersPrompt, sanitizeFilters, type ScanFilters } from "./filters";
 import { deepAfterBriefs, finalizeDeep } from "./deep";
+import { finalizeRedflag, redflagAfterBriefs } from "./redflag";
+import { scoreDeep } from "./deepscore";
 import { runChartAuto } from "./autochart";
 import { learnTick, playbookPrompt } from "./learn";
 import { evaluateForecasts, finalizeKronos, kronosContext } from "./kronos";
@@ -330,8 +332,10 @@ export async function runSchedule(env: Env, now = clockNow()) {
   // and the weekly model retrain do not, and must not stop silently because an agent id is missing from the config.
   const agent = !!(env.AGENT_ID && env.ENVIRONMENT_ID && env.ANTHROPIC_API_KEY);
   if (agent) await finalizeBriefs(env);
-  try { await autoTradeNewBriefs(env.DB, { deepReady: agent && !!env.VAULT_ID }); } catch (e) { console.error("auto-trade", e); }
+  try { await autoTradeNewBriefs(env.DB, { deepReady: agent && !!env.VAULT_ID, agentReady: agent }); } catch (e) { console.error("auto-trade", e); }
   if (agent) { try { await finalizeDeep(env); await deepAfterBriefs(env); } catch (e) { console.error("deep analysis", e); } }
+  if (agent) { try { await finalizeRedflag(env); await redflagAfterBriefs(env); } catch (e) { console.error("red-flag check", e); } }
+  try { await scoreDeep(env.DB, 3); } catch (e) { console.error("deep scorecard", e); }
   try { if (agent) await finalizeKronos(env); if (nyNow(now).minutes % 15 === 0) await evaluateForecasts(env.DB); } catch (e) { console.error("kronos", e); }
   if (agent) { try { await finalizeStrategy(env); } catch (e) { console.error("strategy", e); } }
   try { if (agent) await finalizeTheses(env); await checkWatches(env); } catch (e) { console.error("thesis", e); }

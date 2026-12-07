@@ -32,6 +32,21 @@ class SwingMode(DeskTest):
         self.assertLessEqual(p["stop"], p["entry"] - 2 * 4.0 + 0.01)
         self.assertGreaterEqual(p["target"], p["entry"] + 3 * (p["entry"] - p["stop"]) - 0.02)
 
+    def test_red_flag_check_is_on_by_default_and_the_gate_record_is_reported(self):
+        api("PUT", "/config", {"reset": True})
+        self.assertTrue(get("/config")["config"]["swing_redflag"])
+        d = get("/deep")  # creates the tables
+        self.assertEqual(d["redflags"], [])
+        sql("DELETE FROM deep_gate_log")
+        for sym, dec, r10 in (("GA", "approved", 6.0), ("GB", "debate", 1.0), ("GC", "redflag", -4.0)):
+            sql("INSERT INTO deep_gate_log (brief_id, symbol, day, decision, reason, price, r10, b10, r20, b20) VALUES ('t1', ?, date('now', '-30 days'), ?, 'test', 100, ?, 2.0, 0, 0)", (sym, dec, r10))
+        rec = get("/deep")["scorecard"]["gate_record"]
+        by = {g["label"]: g for g in rec["groups"]}
+        self.assertEqual(by["Let through"]["d10"]["avg_excess"], 4.0)
+        self.assertEqual(by["Stopped by the red-flag check"]["d10"]["avg_excess"], -6.0)
+        self.assertIn("Too early", rec["verdict"])
+        sql("DELETE FROM deep_gate_log")
+
     def test_a_manual_order_is_held_by_default(self):
         market("SW3", 100)
         s, r = api("POST", "/paper/orders", {"symbol": "SW3", "side": "long", "type": "market", "qty": 3, "stop": 95, "target": 110})

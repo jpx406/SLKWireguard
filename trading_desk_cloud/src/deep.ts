@@ -10,7 +10,8 @@ import { capBlocks, isEngine, recordSpend } from "./cost";
 import { getSetting, getSettings, setSetting } from "./db";
 import { getAccount } from "./paper";
 import { nyNow } from "./briefs";
-import { kronosContext } from "./kronos";
+import { mergeMemory, reportRating } from "./deepmap";
+import { deskConfig, isSwing } from "./deskcfg";
 
 export const TA_WHEEL = "https://github.com/TauricResearch/TradingAgents/releases/download/v0.7.1/tradingagents-0.7.1-py3-none-any.whl";
 export const RATINGS = ["Buy", "Overweight", "Hold", "Underweight", "Sell"] as const;
@@ -66,19 +67,21 @@ Numbers come from the reports (null when the reports give none; never invented).
 trader_action "Sell" means exit or stay out of a long; write "Short" ONLY when the report recommends opening a short position. Finish every sentence: never cut a note off mid-phrase.`;
 
 /** The instructions the sandbox agent follows for one deep run. */
-export function deepPrompt(symbol: string, date: string, rawConfig: string, engine: { deep: string; quick: string; effort: string }, extras: { portfolio: boolean; memory: boolean }) {
+export function deepPrompt(symbol: string, date: string, rawConfig: string, engine: { deep: string; quick: string; effort: string }, extras: { portfolio: boolean; memory: boolean; swing?: boolean }) {
+  const rounds = extras.swing ? 2 : 1;
   return `${configContext(rawConfig)}[Deep analysis] Run the TradingAgents multi-agent analysis for ${symbol} as of ${date} (New York date) and report its decision.
 
 Do exactly this, in order, with bash:
 1. Make sure the package is installed: \`python3 -c "import tradingagents" 2>/dev/null || pip install --quiet "${TA_WHEEL}"\`.
 2. Prepare: \`mkdir -p /workspace/ta/memory\`${extras.memory ? `; the decision log from earlier runs is mounted at ${MEMORY_IN}: copy it to ${MEMORY_PATH} so this run settles past decisions and reads their lessons` : ""}.${extras.portfolio ? ` My paper account (cash and open positions) is mounted at ${PORTFOLIO_MOUNT}; pass it with --portfolio so the trader and risk desk size against it.` : ""}
 3. Run the analysis with these environment variables (ANTHROPIC_API_KEY is already set in your environment; do not print it):
-   export TRADINGAGENTS_NO_UPDATE_CHECK=1 TRADINGAGENTS_LLM_PROVIDER=anthropic TRADINGAGENTS_DEEP_THINK_LLM=${engine.deep} TRADINGAGENTS_QUICK_THINK_LLM=${engine.quick} TRADINGAGENTS_ANTHROPIC_EFFORT=${engine.effort} TRADINGAGENTS_MAX_DEBATE_ROUNDS=1 TRADINGAGENTS_MAX_RISK_ROUNDS=1 TRADINGAGENTS_OUTPUT_LANGUAGE=English TRADINGAGENTS_RESULTS_DIR=/workspace/ta/results TRADINGAGENTS_CACHE_DIR=/workspace/ta/cache TRADINGAGENTS_MEMORY_LOG_PATH=${MEMORY_PATH}
+   export TRADINGAGENTS_NO_UPDATE_CHECK=1 TRADINGAGENTS_LLM_PROVIDER=anthropic TRADINGAGENTS_DEEP_THINK_LLM=${engine.deep} TRADINGAGENTS_QUICK_THINK_LLM=${engine.quick} TRADINGAGENTS_ANTHROPIC_EFFORT=${engine.effort} TRADINGAGENTS_MAX_DEBATE_ROUNDS=${rounds} TRADINGAGENTS_MAX_RISK_ROUNDS=1 TRADINGAGENTS_OUTPUT_LANGUAGE=English TRADINGAGENTS_RESULTS_DIR=/workspace/ta/results TRADINGAGENTS_CACHE_DIR=/workspace/ta/cache TRADINGAGENTS_MEMORY_LOG_PATH=${MEMORY_PATH}
    tradingagents --ticker ${symbol} --date ${date} --analysts market,news,fundamentals,social${extras.portfolio ? ` --portfolio ${PORTFOLIO_MOUNT}` : ""} --save --no-show --no-html 2>&1 | tail -n 60
    If the social (sentiment) analyst fails because a source is unreachable, run again with --analysts market,news,fundamentals. Allow up to 20 minutes.
 4. Print the newest complete_report.md under /workspace/ta/results in full (cat it), so the desk can show every section.
 5. Print the decision log so the desk keeps it for the next run: a line ${MEMORY_BEGIN}, then \`cat ${MEMORY_PATH}\` (nothing if the file is missing), then a line ${MEMORY_END}.
-6. Write your own short reading of the decision for a day trader: does it support a long or short bias for the next 1-5 sessions, and what would change it.
+6. Write your own short reading of the decision for ${extras.swing ? "a swing trader who holds 5 to 20 sessions: does it support owning the stock over that time, and what would change it" : "a day trader: does it support a long or short bias for the next 1-5 sessions, and what would change it"}.
+Copy "rating" exactly from the "- Rating:" line at the top of complete_report.md; never change it.${extras.swing ? ' Set "horizon_days" between 5 and 20.' : ""}
 Do not place orders and do not run any other skill.${DEEP_FORMAT}`;
 }
 
@@ -121,7 +124,8 @@ export async function startDeep(env: Env, symbol: string, user: string | null, b
     files.push(...resources.map((r) => r.file_id));
     // ~15 model calls plus the sandbox: three times a normal session's budget, at least $3.
     const sid = await createSession(env, Math.max(3, s.session_budget_usd * 3), engine as never, { vaultIds: [env.VAULT_ID], resources });
-    const text = (await kronosContext(env.DB, [symbol])) + deepPrompt(symbol, ny.date, s.trader_config, engineModels(engine), { portfolio: true, memory: !!memory });
+    // No Kronos forecast here: it is unproven on this desk, and the second opinion should not lean on it.
+    const text = deepPrompt(symbol, ny.date, s.trader_config, engineModels(engine), { portfolio: true, memory: !!memory, swing: isSwing(await deskConfig(env.DB)) });
     await client(env).beta.sessions.events.send(sid, { events: [{ type: "user.message", content: [{ type: "text", text }] }] });
     await env.DB.prepare("UPDATE deep_runs SET session_id = ?, status = 'running', files = ? WHERE id = ?").bind(sid, JSON.stringify(files), id).run();
   } catch (e) {
@@ -138,8 +142,9 @@ export function extractDeep(text: string): Record<string, unknown> | null {
   try {
     const o = JSON.parse(last[1]);
     if (!o || typeof o !== "object") return null;
-    const rating = RATINGS.find((r) => r.toLowerCase() === String(o.rating ?? "").trim().toLowerCase()) ?? null;
-    return { ...o, rating };
+    const said = RATINGS.find((r) => r.toLowerCase() === String(o.rating ?? "").trim().toLowerCase()) ?? null, printed = reportRating(text);
+    // The report's own "- Rating:" line wins over the summary; a difference is kept so the desk can refuse to trade on it.
+    return { ...o, rating: printed ?? said, ...(printed && said && printed !== said ? { rating_mismatch: `the summary said ${said}, the report says ${printed}` } : {}) };
   } catch { return null; }
 }
 
@@ -170,7 +175,7 @@ export async function finalizeDeep(env: Env) {
       const finish = async (status: "done" | "error", error: string | null) => {
         await recordSpend(env.DB, { session_id: r.session_id!, kind: "brief", slot: "deep", day: r.day, cost, engine: r.engine, user: r.user });
         const memory = extractMemory(content);
-        if (memory) await setSetting(env.DB, "deep_memory_md", memory);
+        if (memory) await setSetting(env.DB, "deep_memory_md", mergeMemory(await getSetting<string>(env.DB, "deep_memory_md", ""), memory) || memory); // merged: runs finish in any order
         for (const f of (() => { try { return JSON.parse(r.files || "[]") as string[]; } catch { return []; } })()) await deleteFile(env, f);
         await env.DB.prepare("UPDATE deep_runs SET status = ?, content = ?, data = ?, rating = ?, cost = ?, error = ?, finished_at = datetime('now') WHERE id = ?")
           .bind(status, content, data ? JSON.stringify(data) : null, (data?.rating as string | null) ?? null, cost, error, r.id).run();
@@ -204,16 +209,18 @@ export async function deepAfterBriefs(env: Env) {
   await ensureDeep(env.DB);
   const s = await getSettings(env.DB);
   const min = Math.max(0, Math.min(100, Number(s.deep_min_score) || 0)), cap = Math.max(1, Math.min(20, Number(s.deep_max_per_brief) || 5));
-  const ny = nyNow();
+  const ny = nyNow(), cfg = await deskConfig(env.DB), allSwing = isSwing(cfg) && cfg.swing_requires_deep;
   let briefs: { id: string; data: string | null }[] = [];
   try { briefs = (await env.DB.prepare("SELECT id, data FROM briefs WHERE status = 'done' AND day = ? AND (deep_done IS NULL OR deep_done = 0)").bind(ny.date).all<{ id: string; data: string | null }>()).results; }
   catch { return; }
   for (const b of briefs) {
     await env.DB.prepare("UPDATE briefs SET deep_done = 1 WHERE id = ?").bind(b.id).run();
-    if (!min || !env.VAULT_ID) continue;
-    let picks: { symbol?: string; score?: number }[] = [];
+    if ((!min && !allSwing) || !env.VAULT_ID) continue;
+    let picks: { symbol?: string; score?: number; horizon?: string }[] = [];
     try { picks = JSON.parse(b.data || "{}")?.picks ?? []; } catch { continue; }
-    const chosen = [...picks].filter((p) => (Number(p.score) || 0) >= min).sort((x, y) => (Number(y.score) || 0) - (Number(x.score) || 0));
+    // With the debate gate on, every swing pick is analysed (up to the cap), not only the best-scored ones: the scan
+    // score has not separated winners from losers, so it must not decide which plans can be traded.
+    const chosen = [...picks].filter((p) => (Number(p.score) || 0) >= min || (allSwing && p.horizon === "swing")).sort((x, y) => (Number(y.score) || 0) - (Number(x.score) || 0));
     let started = 0;
     for (const p of chosen) {
       if (started >= cap) break;

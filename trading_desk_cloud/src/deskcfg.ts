@@ -13,6 +13,9 @@ export type DeskConfig = {
   // A swing plan from a scan is traded automatically only after a fresh Deep Analysis (the multi-agent debate) agrees:
   // the manager rates it Buy / Overweight and the trader says Buy. Applies when Deep Analysis is set up.
   swing_requires_deep: boolean;
+  // Every swing pick of a scan goes through the red-flag check (earnings within a week, an offering, a guidance cut,
+  // a legal blow, a halt, a going-concern warning). It can only stop a trade.
+  swing_redflag: boolean;
   // --- risk gate (automatic entries only; manual trades are never blocked by it)
   max_trades_per_day: number;            // automatic entries per account per day, all sources together
   max_concurrent: number;                // open positions + working orders
@@ -51,7 +54,7 @@ export const ALERT_EVENTS = ["halt", "fill", "exit", "routine", "guard", "summar
 export const ALERT_EVENT_LABEL: Record<string, string> = { halt: "Loss halt or kill switch", fill: "An automatic order filled", exit: "An automatic position closed (with P&L and R)",
   routine: "A scan routine failed, was skipped, or hit the spend cap", guard: "The edge guard paused a horizon, or a source was switched off", summary: "End-of-day summary" };
 export const DEFAULT_DESK: DeskConfig = {
-  desk_mode: "swing", swing_requires_deep: true,
+  desk_mode: "swing", swing_requires_deep: true, swing_redflag: true,
   max_trades_per_day: 10, max_concurrent: 5, max_entries_per_symbol_per_day: 2, cooldown_after_stop_min: 30, daily_loss_halt_pct: 1, weekly_loss_halt_pct: 3, sources_off: [],
   kronos_gate: false, crypto_autotrade: false, candle_grades_allowed: ["A"], candle_patterns_blocked: ["piercingLine", "threeOutsideUp"], candle_patterns_research: ["morningStar", "bullishKicker"], signal_blackout_ny: ["09:30-10:30"],
   confirm_minutes: 5, max_chase_atr: 0.3, risk_min_pct: 0.25, max_notional_pct: 20, signal_min_stop_atr: 1, signal_min_stop_pct: 0.5, stop_slippage_pct: 0.05, commission_per_share: 0, max_bar_age_min: 2,
@@ -69,7 +72,7 @@ export function sanitizeDesk(x: unknown, base: DeskConfig = DEFAULT_DESK): DeskC
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, out = { ...base } as Record<string, unknown>;
   for (const [k, v] of Object.entries(out)) if (Array.isArray(v)) out[k] = [...v]; // never hand out the defaults' own arrays
   for (const [k, [lo, hi]] of Object.entries(B)) { const n = Number(o[k]); if (o[k] !== undefined && o[k] !== null && o[k] !== "" && Number.isFinite(n)) out[k] = Math.round(Math.min(hi, Math.max(lo, n)) * 1000) / 1000; }
-  for (const k of ["kronos_gate", "crypto_autotrade", "broker_mirror", "swing_requires_deep"]) if (typeof o[k] === "boolean") out[k] = o[k];
+  for (const k of ["kronos_gate", "crypto_autotrade", "broker_mirror", "swing_requires_deep", "swing_redflag"]) if (typeof o[k] === "boolean") out[k] = o[k];
   const list = (v: unknown, ok: (s: string) => boolean) => (Array.isArray(v) ? [...new Set(v.map((s) => String(s).trim()).filter(ok))].slice(0, 60) : null);
   const a = list(o.candle_grades_allowed, (s) => ["A", "B", "C"].includes(s)); if (a) out.candle_grades_allowed = a;
   for (const k of ["candle_patterns_blocked", "candle_patterns_research"]) { const v = list(o[k], (s) => /^[A-Za-z]{3,40}$/.test(s)); if (v) out[k] = v; }

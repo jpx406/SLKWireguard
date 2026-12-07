@@ -45,8 +45,8 @@ The desk is a **swing desk** by default. It looks for trades that last days, not
 **What the desk does in swing mode**
 
 1. After the close, the swing scan proposes a few swing plans (long only).
-2. Deep Analysis debates the best-scored ones: a bull and a bear argue, a risk desk comments, a manager gives a rating.
-3. A plan is traded on the paper account only if the debate agrees (manager Buy or Overweight, trader Buy).
+2. A red-flag check looks at every pick for facts that make a multi-day trade a bad idea: earnings within a week, a new share offering, a guidance cut, a legal blow, a halt, a going-concern warning. It can only stop a trade.
+3. Deep Analysis debates every pick (up to the limit per scan): a bull and a bear argue for two rounds, a risk desk comments, a manager gives a rating. A plan is traded on the paper account only if the debate agrees (manager Buy or Overweight, trader Buy).
 4. The position has a stop 2 × daily ATR away and a target at least 3 times the risk. It stays open up to 20 sessions.
 
 **What is off**
@@ -58,12 +58,15 @@ The desk is a **swing desk** by default. It looks for trades that last days, not
 
 **What you do each day.** Open **Invest** once, after the close or before the open. Read the recommendations and the open positions. That is all swing mode asks of you.
 
-**Why a plan was not traded.** Look at the risk log in Paper Trading. "debate-gate" means Deep Analysis did not agree, did not finish within two hours, or was not run for that symbol (it runs only on the best-scored picks of each scan). "swing mode" means the plan was a day trade.
+**Why a plan was not traded.** Look at the risk log in Paper Trading. "red-flag" means the red-flag check found a dated fact against the trade and names it. "debate-gate" means Deep Analysis did not agree, did not finish within two hours, is out of date (older than 3 days, or the price has moved more than 7% since), or was not run for that symbol. "swing mode" means the plan was a day trade.
 
 **Settings.** On the desk line press **Change**:
 
 - **Mode**: "Swing" or "Day trading and swing". The second brings back every screen and routine.
+- **Red-flag check on every swing pick**: untick it to trade without the check.
 - **A swing plan is traded only after a fresh Deep Analysis agrees**: untick it to trade swing plans without the debate.
+
+**Is the gate worth it?** Open **Deep Analysis**. The scorecard compares every rating with SPY over the same sessions, because a rising market lifts most stocks. "Did the gate help?" compares the picks the gate let through with the picks it stopped. It gives a verdict once 20 of each have been checked, about two to three months. Until 20 bullish ratings have been checked, plans trade at half size.
 
 The sections below describe every screen, including the ones swing mode hides.
 
@@ -225,7 +228,7 @@ What the limits do, in plain terms:
 - **Dashboard.** "Paper vs SPY" now also shows the fair comparison: the index scaled to how much of your account was actually invested. A new table, **Results by source**, shows each part of the desk (manual, scan routines, copy desk, candle signals, plans, Deep Analysis, strategies) with trades, win rate, P&L, average R and a verdict; the admin can switch a losing part off right there. Win rates say whether they count closed trades or replayed plans.
 - **Performance.** The failure analyzer no longer calls a group a loser because its win rate is low. A group is a loser only when it has 20 or more plans and even the optimistic end of its average result is below zero. Groups that make money are listed as **kept** and can become an allow-list. A proposal that would leave fewer than 30 trades in the test period is rejected automatically, with the reason. A **Score calibration** panel shows whether higher scores really did better; when they did not, the score threshold is set aside and the allow-list is used.
 - **ML Signals.** Each grade shows its result in the past test next to its live record (signals are logged and scored whether or not they were traded). A grade may trade only after 50 live signals with a positive low end. Old models show "needs retraining": press **Train**.
-- **Deep Analysis.** A scorecard checks every rating 5, 10 and 20 sessions later. Until 10 bullish ratings have been checked, Deep Analysis plans trade at half size; under 45% right they are not traded. "Sell" now means *get out of the long*, not *short it*.
+- **Deep Analysis.** A scorecard checks every rating 5, 10 and 20 sessions later. Each result is compared with SPY over the same sessions. Until 20 bullish ratings have been checked after 10 sessions, Deep Analysis plans trade at half size; when under 45% beat SPY and the average is behind, they are not traded. "Sell" now means *get out of the long*, not *short it*.
 - **Kronos.** It no longer starts a paid run that cannot finish: it checks the sandbox first, pauses itself after a failure, and shows what it has cost so far. The free built-in forecast answers in the meantime.
 - **Journal.** Every closed paper trade appears automatically with its source, plan, result in R and exit reason; you can add a note to any trade.
 - **TV Strategies.** **Promote to rule** keeps a tested strategy with its in-sample and out-of-sample numbers for the admin to approve or reject. Approval does not start trading by itself.
@@ -415,6 +418,10 @@ Names where several independent source types agree rank highest. Each becomes a 
 **Recommendations.** Use it to confirm swing ideas and to veto day trades that fight a Sell rating. It is the most expensive analysis per symbol, so do not run it on everything.
 
 ---
+
+**Red-flag checks.** Below the scorecard, the last checks are listed: each pick with "no red flag found", a note such as the next earnings date, or STOPPED and the fact that stopped it.
+
+**How ratings are judged.** A rating is "right" when the price went its way. That alone proves little in a rising market, so the scorecard also shows the return against SPY and how often the rating beat SPY after 10 sessions. The size of Deep Analysis plans follows that record.
 
 **The debate, round by round.** Each new analysis shows the rounds of the debate: the bull's best point, the bear's answer, and at the end what the risk desk said. Analyses made before this change do not have it.
 

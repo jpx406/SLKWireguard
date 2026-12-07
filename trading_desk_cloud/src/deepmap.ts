@@ -29,3 +29,46 @@ export function deepDecision(x: { rating?: string | null; trader_action?: string
   }
   return { action: "none", flatten_longs: false, block_longs: false, size_mult, why: rating ? "Rated Hold: no order." : "No readable rating: no order." };
 }
+
+// ---- The decision log TradingAgents keeps (memory/log.py): entries separated by an HTML comment, each starting with a
+// tag line "[date | TICKER | rating | pending]" (or the returns once settled).
+const ENTRY_SEP = "\n\n<!-- ENTRY_END -->\n\n";
+type MemEntry = { key: string; date: string; pending: boolean; raw: string };
+function memEntries(text: string): MemEntry[] {
+  const out: MemEntry[] = [];
+  for (const raw0 of String(text || "").split(/\s*<!-- ENTRY_END -->\s*/)) {
+    const raw = raw0.trim(); if (!raw) continue;
+    const tag = raw.split("\n")[0].trim(); if (!tag.startsWith("[") || !tag.endsWith("]")) continue;
+    const f = tag.slice(1, -1).split("|").map((x) => x.trim()); if (f.length < 3) continue;
+    out.push({ key: `${f[0]}|${f[1]}`, date: f[0], pending: f[f.length - 1] === "pending", raw });
+  }
+  return out;
+}
+/** Merge two copies of the decision log. Several runs start from the same copy and each returns its own; taking the
+ *  last one would drop what the others learned. One entry per (date, ticker); a settled entry beats a pending one. */
+export function mergeMemory(stored: string, incoming: string): string {
+  const by = new Map<string, MemEntry>();
+  for (const e of [...memEntries(stored), ...memEntries(incoming)]) { const cur = by.get(e.key); if (!cur || (cur.pending && !e.pending) || (cur.pending === e.pending && e.raw.length > cur.raw.length)) by.set(e.key, e); }
+  const all = [...by.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return all.length ? all.map((e) => e.raw).join(ENTRY_SEP) + ENTRY_SEP : "";
+}
+/** The rating TradingAgents itself printed in the report header ("- Rating: Buy"). The desk trusts this line over the
+ *  summary the sandbox agent writes afterwards. */
+export function reportRating(text: string): string | null {
+  const m = /^\s*-\s*Rating:\s*\**\s*(Buy|Overweight|Hold|Underweight|Sell)\b/im.exec(String(text || ""));
+  return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : null;
+}
+
+// ---- The swing gate: what happens to one swing pick of a scan. Pure, so every branch is unit-tested.
+export type GateVerdict = { state: "none" | "running" | "done"; action: "long" | "short" | "none"; mult: number; rating: string | null; why: string };
+export type GateDecision = { decision: "approved" | "redflag" | "debate" | "no-analysis"; why: string; mult: number };
+/** The red-flag check can only stop a long; the debate, when it is required, must be finished, agree with the side and carry weight. */
+export function swingGate(x: { symbol: string; long: boolean; flag?: { veto: boolean; text: string } | null; debate: boolean; verdict?: GateVerdict | null }): GateDecision {
+  if (x.flag?.veto && x.long) return { decision: "redflag", why: x.flag.text, mult: 0 };
+  if (!x.debate) return { decision: "approved", why: x.flag ? x.flag.text : "no debate required", mult: 1 };
+  const v = x.verdict;
+  if (!v || v.state === "none") return { decision: "no-analysis", why: v?.why || `no Deep Analysis for ${x.symbol} (the scan had more swing picks than the limit per scan, or the run failed)`, mult: 0 };
+  if (v.state === "running") return { decision: "no-analysis", why: `the Deep Analysis for ${x.symbol} did not finish in time`, mult: 0 };
+  if (v.action === (x.long ? "long" : "short") && v.mult > 0) return { decision: "approved", why: v.why, mult: Math.min(1, v.mult) };
+  return { decision: "debate", why: `Deep Analysis does not agree on ${x.symbol}: ${v.why}`, mult: 0 };
+}

@@ -17,7 +17,7 @@ async function loadDeep() {
   state.deep.runs = d.runs; state.deep.ratings = d.ratings || {}; state.deep.ready = d.ready;
   $("#deepNote").textContent = !d.ready ? (d.vault ? "Agent not configured." : "Needs setup: run setup/setup-agent.mjs again to add the sandbox credential (VAULT_ID).")
     : d.deep_min_score ? `Autopilot: every pick scoring ≥ ${d.deep_min_score} after any brief (max ${d.deep_max_per_brief} per brief)` : "On demand";
-  state.deep.scorecard = d.scorecard || null;
+  state.deep.scorecard = d.scorecard || null; state.deep.redflags = d.redflags || [];
   renderDeep();
   if (d.runs.some((r) => r.status === "running" || r.status === "starting")) { clearTimeout(state.deep.timer); state.deep.timer = setTimeout(loadDeep, 30000); }
 }
@@ -31,13 +31,27 @@ function renderDeep() {
   if (sc) {
     const box = el("section", "deep-score"); box.append(el("h3", "small", `Scorecard: ${sc.scored} of ${sc.runs} ratings checked so far`));
     const g = el("div", `msg ${sc.gate.mult >= 1 ? "ok" : sc.gate.mult <= 0 ? "err" : "sys"} small`); g.append(el("b", null, sc.gate.mult >= 1 ? "Full size · " : sc.gate.mult <= 0 ? "Not auto-traded · " : "Half size · "), sc.gate.text); box.append(g);
-    if (sc.by.length) { const t = el("table", "grid small"); t.setAttribute("aria-label", "Hit rate by rating"); const h = el("tr"); for (const x of ["Rating", "Runs", "Right after 5 sessions", "after 10", "after 20", "Average move after 5"]) h.append(el("th", null, x)); t.append(h);
-      const cell = (c) => (c.n ? `${c.hit_pct}% of ${c.n}` : "—");
-      for (const r of sc.by) { const tr = el("tr"); tr.append(el("td", null, r.rating), el("td", "num", String(r.runs)), el("td", "num", cell(r.d5)), el("td", "num", cell(r.d10)), el("td", "num", cell(r.d20)), el("td", `num ${r.d5.avg_pct > 0 ? "up" : r.d5.avg_pct < 0 ? "down" : ""}`, r.d5.avg_pct == null ? "—" : `${r.d5.avg_pct > 0 ? "+" : ""}${r.d5.avg_pct}%`)); t.append(tr); }
+    if (sc.by.length) { const t = el("table", "grid small"); t.setAttribute("aria-label", "Hit rate by rating"); const h = el("tr"); for (const x of ["Rating", "Runs", "Right after 5 sessions", "after 10", "after 20", "Against SPY after 10", "Beat SPY after 10"]) h.append(el("th", null, x)); t.append(h);
+      const cell = (c) => (c.n ? `${c.hit_pct}% of ${c.n}` : "—"), sgn = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v}%`);
+      for (const r of sc.by) { const tr = el("tr"); tr.append(el("td", null, r.rating), el("td", "num", String(r.runs)), el("td", "num", cell(r.d5)), el("td", "num", cell(r.d10)), el("td", "num", cell(r.d20)),
+        el("td", `num ${r.d10.avg_excess > 0 ? "up" : r.d10.avg_excess < 0 ? "down" : ""}`, sgn(r.d10.avg_excess)), el("td", "num", r.d10.excess_n ? `${r.d10.beat_pct}% of ${r.d10.excess_n}` : "—")); t.append(tr); }
       const w = el("div", "table-wrap"); w.style.overflowX = "auto"; w.append(t); box.append(w); }
+    // Did the gate help? Picks it let through against picks it stopped, by return against SPY.
+    const gr = sc.gate_record;
+    if (gr) { box.append(el("h3", "small", "Did the gate help?"), el("div", "msg sys small", gr.verdict));
+      if (gr.groups.length) { const t = el("table", "grid small"); t.setAttribute("aria-label", "Picks the gate let through and picks it stopped"); const h = el("tr"); for (const x of ["Swing picks", "Count", "Against SPY after 10 sessions", "Beat SPY", "Against SPY after 20"]) h.append(el("th", null, x)); t.append(h);
+        const sgn = (c) => (c.n ? `${c.avg_excess > 0 ? "+" : ""}${c.avg_excess}% (${c.n} checked)` : "—");
+        for (const g2 of gr.groups) { const tr = el("tr"); tr.append(el("td", null, g2.label), el("td", "num", String(g2.picks)), el("td", `num ${g2.d10.avg_excess > 0 ? "up" : g2.d10.avg_excess < 0 ? "down" : ""}`, sgn(g2.d10)), el("td", "num", g2.d10.n ? `${g2.d10.beat_pct}%` : "—"), el("td", "num", sgn(g2.d20))); t.append(tr); }
+        const w = el("div", "table-wrap"); w.style.overflowX = "auto"; w.append(t); box.append(w); } }
     box.append(el("div", "dim small", `${sc.note} An order from a rating also needs the manager and the trader to agree: "Sell" closes or blocks a long and is a short only when the trader says Short and the manager does not say cash.`));
     host.append(box);
   }
+  // Red-flag checks: one per scan, every swing pick. They can only stop a trade.
+  const rf = state.deep.redflags || [];
+  if (rf.length) { const box = el("section", "deep-score"); box.append(el("h3", "small", "Red-flag checks (one per scan; they can only stop a trade)"));
+    for (const r of rf.slice(0, 5)) { const head = el("div", "small"); head.append(el("b", null, `${r.day} · `), r.status === "done" ? `${r.symbols.length} picks checked` : r.status === "error" ? `failed: ${r.error || "no answer"}` : "running…", r.cost ? ` · ${r.cost}` : ""); box.append(head);
+      for (const sym of r.status === "done" ? r.symbols : []) { const v = r.checks[sym], row = el("div", `small ${v && v.veto ? "down" : "dim"}`); row.textContent = `${sym}: ${v ? (v.veto ? "STOPPED · " : "") + v.text : "not answered"}`; box.append(row); } }
+    host.append(box); }
   if (!state.deep.runs.length) { host.append(el("div", "bd-empty", "No deep analyses yet. Type a symbol above and click Run Deep Analysis, or use the Deep Analysis button on a recommendation.")); return; }
   const sec = section(`Runs (${state.deep.runs.length})`);
   sec.append(table(["Symbol", "Date", "Rating", "Conf.", "Trader", "Entry", "Stop", "Targets", "Days", "Status", "Cost", ""], state.deep.runs.flatMap((r) => {

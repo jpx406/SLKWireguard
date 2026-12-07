@@ -29,17 +29,34 @@ In swing mode:
 
 To get day trading back: Invest (or any screen with the desk line) › **Change** › Mode › "Day trading and swing". The hidden screens return at once, without a reload.
 
-### Deep Analysis must agree (the debate gate)
+### The swing gate: a red-flag check, then the debate
 
-With "A swing plan is traded only after a fresh Deep Analysis agrees" ticked (the default), a swing plan from a scan is traded automatically only when the latest Deep Analysis of that symbol (last 5 days) agrees: the manager rates it Buy or Overweight and the trader says Buy.
+Every swing pick of a scan goes through two checks before it can be traded automatically. Both are tick boxes under Desk limits › Change.
 
-- A scan with swing picks waits for its analyses to finish, up to two hours. The swing scan runs after the close, so nothing is lost.
-- A pick with no analysis, an unfinished one, or one that disagrees is not traded. The reason is in the risk log under "debate-gate".
-- Size is half until the Deep Analysis scorecard has 10 checked ratings, and zero if the scorecard shows the ratings do worse than chance.
-- Deep Analysis runs only on the best-scored picks of a scan (score at or above `deep_min_score`, up to `deep_max_per_brief`), so with the gate on only those picks can be traded.
-- The gate applies only when Deep Analysis is set up (the agent and the vault). Without it, swing plans are traded as before.
+**1. Red-flag check (can only stop a trade).** One short Claude session per scan looks at every swing pick for dated, sourced facts:
 
-Deep Analysis now also writes the debate down round by round (the bull's point, the bear's answer, then the risk desk's view). You see it under "The debate" in each analysis. Older analyses do not have it.
+- earnings within 7 calendar days (a report can gap the price through the stop);
+- a share offering, a guidance cut, or a regulatory or legal blow in the last days;
+- an open trading halt or delisting notice, or a going-concern warning.
+
+A flag without a date and a source does not count, and analyst downgrades or ordinary bad news are not flags. The veto rule is in code (`src/redflag.ts`), not in the model's wording. If the check fails or does not finish, the picks are traded without it and the risk log says so.
+
+**2. The debate (must agree).** With "A swing plan is traded only after a fresh Deep Analysis agrees" ticked, the pick is traded only when the manager rates it Buy or Overweight and the trader says Buy.
+
+- Every swing pick is analysed, up to `deep_max_per_brief` per scan (the scan score no longer decides which ones).
+- A scan waits for its checks to finish, up to two hours. The swing scan runs after the close, so nothing is lost.
+- "Fresh" means made in the last 3 days and the price is within 7% of where the rating was made.
+- If the summary and the report disagree on the rating, the pick is not traded.
+- The reason for every stopped pick is in the risk log under "red-flag" or "debate-gate".
+- Both checks need the agent; the debate also needs the vault. Without them, swing plans are traded as before.
+
+**Does it work? The desk measures it.**
+
+- **Scorecard against SPY.** Every rating is checked after 5, 10 and 20 sessions, and compared with SPY over the same sessions. A rising market lifts most stocks, so only the return against SPY shows skill.
+- **Size follows the record.** Half size until 20 bullish ratings have been checked after 10 sessions. Full size only when the share that beat SPY is clearly above half (90% lower bound) and the average is ahead. No trading when under 45% beat SPY and the average is behind.
+- **Did the gate help?** Every swing pick the gate saw is recorded, traded or not. Deep Analysis shows the picks let through against the picks stopped, by return against SPY. It gives a verdict once 20 of each have been checked.
+
+**What changed in the analysis itself.** Two debate rounds in swing mode (one before); the reading is written for a 5 to 20 session hold; the Kronos forecast is no longer fed in; and the decision log is merged when several runs finish, so no run overwrites what another learned.
 
 ## What you need
 
@@ -354,6 +371,7 @@ The risk layer (`src/risk.ts`, enforced in `paper.ts`) follows one rule: the AI 
 * **Menu:** **Deep Analysis** in the sidebar (More › Deep Analysis on iPhone). Type a symbol and click *Run Deep Analysis*, or click **Deep Analysis** on a recommendation in the Market Board.
 * **Result:** rating, confidence, summary, bull and bear case, the trader's entry / stop / targets / horizon, risks, and the full report with every agent's section. **Paper Buy** on a run prefills the ticket with the trader's plan and holds it (not end-of-day).
 * **Badges:** a rating from the last 5 days shows next to the symbol in the Market Board and briefs, so the intraday pick and the deep view sit side by side.
+* **Swing mode with the debate gate on:** every swing pick is analysed whatever its score, up to the same per-brief limit.
 * **Autopilot:** after ANY finished brief (a scheduled slot or Run Now), every pick scoring at least Admin Settings › *Deep Analysis score threshold* (default 65) gets a Deep Analysis automatically, best score first, at most *per brief* runs (default 5), once per symbol per day, and only while the daily cap allows. Set the threshold to 0 to turn it off.
 * **After a run:** the rating badge appears on the board and in the watchlist, the trader's entry/stop/targets become the chart's plan (plan monitor, chart autopilot) when there is no fresher recommendation, and *Paper Buy* on the Deep Analysis page places a held trade.
 * **Cost:** one run is about 15 model calls (5-15 minutes). It gets three times the normal session budget (at least $3) and counts toward the daily cap. Admin Settings › *Model and effort per task* has a *Deep Analysis* row (the quick-think analysts can run on Sonnet 5.5 to halve the cost).
