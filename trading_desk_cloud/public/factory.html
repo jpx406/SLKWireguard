@@ -117,38 +117,44 @@ dt { color: var(--muted); } dd { margin: 0; }
 <script>
 (() => {
 const STATIONS = [
-  { id: "scan", x: -13, w: 3.4, name: "Intake", kind: "agent", badge: "AGENT + SKILLS", workers: ["reads the market", "finds setups", "writes the plan"], ms: 0, stopP: 0,
+  { id: "scan", x: -14.2, w: 3.2, name: "Intake", kind: "agent", badge: "AGENT + SKILLS", workers: ["reads the market", "finds setups", "writes the plan"], ms: 0, stopP: 0,
     title: "Intake: the swing scan", who: "One Claude agent in its sandbox, following the trader skills",
     text: "After the close the agent runs the swing routine. A skill is a written procedure: how to read the market, how to find a setup on daily and weekly bars, how to write a plan with an entry, a stop and a target. The agent is the worker who follows it. What comes out is a handful of swing picks, each a crate on the line.",
     facts: [["When", "16:40 New York, once per trading day"], ["Output", "Swing plans: entry, stop, target, score"], ["Can it stop a trade?", "No. It only proposes."]] },
-  { id: "range", x: -8, w: 3, name: "Range gauge", kind: "model", badge: "MODEL", workers: ["built-in model", "Kronos"], ms: 800, stopP: 0.05,
+  { id: "range", x: -9.9, w: 3, name: "Range gauge", kind: "model", badge: "MODEL", workers: ["built-in model", "Kronos"], ms: 800, stopP: 0.05,
     reasons: ["target out of reach in 20 sessions"],
     title: "Range gauge: how far can it move?", who: "Two statistical models: the free built-in one and Kronos",
     text: "Each pick is measured, not judged. The models estimate how far the price is likely to travel in 20 sessions. The built-in model measures every pick; Kronos measures the first three. A model's range may act only after 30 of its forecasts have been scored, and Kronos only while it beats the built-in one.",
     facts: [["May do", "Widen the stop up to 1.5 times; skip a target with under 2% chance"], ["Never does", "Say which way the price will go"], ["Writes down", "Chance of reaching the target and of touching the stop"]] },
-  { id: "flag", x: -3.4, w: 3, name: "Red-flag check", kind: "agent", badge: "AGENT", workers: ["searches", "checks date and source", "reports"], ms: 1200, stopP: 0.2,
+  { id: "flag", x: -5.9, w: 3, name: "Red-flag check", kind: "agent", badge: "AGENT", workers: ["searches", "checks date and source", "reports"], ms: 1200, stopP: 0.2,
     reasons: ["earnings in 3 days", "new share offering", "guidance cut last week", "open delisting notice"],
     title: "Red-flag check: the inspector", who: "One short agent session for the whole scan",
     text: "The agent searches for dated, sourced facts that make a multi-day trade a bad idea: earnings within 7 days, a new share offering, a guidance cut, a legal or regulatory blow, a halt, a going-concern warning. The agent only gathers facts. The veto rule is code, so a flag without a date and a source does not count.",
     facts: [["Can it stop a trade?", "Yes, and that is all it can do"], ["Not a flag", "Analyst downgrades, ordinary bad news"], ["If it fails", "Picks continue without it; the risk log says so"]] },
-  { id: "deep", x: 2.4, w: 5.6, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 2700, stopP: 0.45,
+  { id: "ml", x: -1.9, w: 3, name: "Swing model", kind: "model", badge: "MODEL", workers: ["neural network", "boosted trees"], ms: 800, stopP: 0.08,
+    reasons: ["proven model is confident against the pick"],
+    title: "Swing model: the machine-learning check", who: "A neural network and boosted decision trees, trained on daily price history",
+    text: "Two models read the pick's chart the way a swing trader would: the 200-day trend, the 52-week range, momentum over three and six months, the volatility regime, the state of the market. They answer one question: will the price move 2 ATR up before 2 ATR down within 20 sessions? They may stop a pick only while they have a proven edge on data they never saw, and only when they are confident against it.",
+    facts: [["Can it stop a trade?", "Only with a proven edge and 70% confidence against the pick"], ["Otherwise", "It watches: every read is logged and settled after 20 sessions"], ["Retrained", "Every Sunday, then re-scored on what came after"]] },
+  { id: "deep", x: 3.5, w: 5.4, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 2700, stopP: 0.45,
     reasons: ["manager rated Hold", "trader did not say Buy", "manager rated Underweight", "summary and report disagree"],
     title: "Debate room: Deep Analysis", who: "TradingAgents: nine roles played by agents in the sandbox",
     text: "Four analysts write reports on the market, the news, the fundamentals and the sentiment. A bull and a bear argue over them for two rounds. A trader proposes an action, the risk desk comments, and a manager gives the rating. The pick stays on the line only if the manager says Buy or Overweight and the trader says Buy.",
     facts: [["Cost", "About fifteen model calls per stock; up to 5 stocks per scan"], ["Fresh for", "3 days, and only within 7% of the price it was made at"], ["Size", "Half until 20 ratings have been checked against SPY"]] },
-  { id: "gate", x: 8.2, w: 3, name: "Risk gate", kind: "code", badge: "CODE", workers: ["limits", "stop and target", "size"], ms: 800, stopP: 0.15,
+  { id: "gate", x: 9.0, w: 3, name: "Risk gate", kind: "code", badge: "CODE", workers: ["limits", "stop and target", "size"], ms: 800, stopP: 0.15,
     reasons: ["5 positions already open", "daily loss halt", "risk too small after the position cap", "second entry on this symbol today"],
     title: "Risk gate: the order engine", who: "Plain code. No AI decides here.",
     text: "Fixed rules check every order: entries per day, positions open at once, the daily and weekly loss halts, the kill switch. The stop is set at least 2 × daily ATR from the entry, the target at least 3 times the risk, and the position is sized from the money at risk.",
     facts: [["Limits", "10 entries a day, 5 open at once, 2 per symbol"], ["Halts", "Day down 1% or week down 3% of equity"], ["Manual orders", "Never blocked by the gate"]] },
-  { id: "paper", x: 13, w: 3.2, name: "Paper account", kind: "code", badge: "CODE", workers: ["waits for entry", "holds", "exits"], ms: 0, stopP: 0,
+  { id: "paper", x: 13.2, w: 3.2, name: "Paper account", kind: "code", badge: "CODE", workers: ["waits for entry", "holds", "exits"], ms: 0, stopP: 0,
     title: "Paper account: the warehouse", who: "Plain code, simulated fills",
     text: "The order waits for its entry price. Once filled, the position is held for up to 20 sessions with its stop and its target. Paper money only: the desk never sends a real order.",
     facts: [["Exit", "Stop, target, or the 20-session time limit"], ["Overnight", "Positions stay open; nothing is closed at the bell"], ["Record", "Every trade is logged in R and tagged in the journal"]] },
 ];
+const LAST = STATIONS.length - 1; // the paper account
 const QC = { id: "qc", name: "Quality control", kind: "qc", badge: "SCORECARDS",
   title: "Quality control: the scorecards", who: "Plain code, run every day",
-  text: "Every station is graded on what happened afterwards. Ratings are compared with SPY. Picks the gate let through are compared with picks it stopped. Range bands are compared with where the price really went. The grades travel back along the green line on the floor: a station without a good record trades at half size or loses its vote.",
+  text: "Every station is graded on what happened afterwards. Ratings are compared with SPY. Picks the gate let through are compared with picks it stopped. Range bands are compared with where the price really went. The swing model's reads are settled after 20 sessions. The grades travel back along the green line on the floor: a station without a good record trades at half size or loses its vote.",
   facts: [["Deep Analysis", "Full size only when its ratings clearly beat SPY"], ["The gate itself", "Verdict after 20 picks let through and 20 stopped"], ["Range models", "Used only after 30 scored forecasts"]] };
 const ALL = [...STATIONS, QC];
 const CSSVAR = { agent: "var(--agent)", multi: "var(--multi)", model: "var(--model)", code: "var(--code)", qc: "var(--ok)" };
@@ -181,7 +187,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
 const scene = new THREE.Scene(); scene.fog = new THREE.Fog(new THREE.Color(0x0a1220).convertSRGBToLinear(), 40, 95);
 const camera = new THREE.PerspectiveCamera(36, 2, 0.1, 200);
-const BELT_Y = 1, CR = { w: 1.0, h: 0.62, d: 0.9 }, CRATE_Y = BELT_Y + CR.h / 2 + 0.02, BIN_Z = 3.4, X0 = -16, X1 = 15.2;
+const BELT_Y = 1, CR = { w: 1.0, h: 0.62, d: 0.9 }, CRATE_Y = BELT_Y + CR.h / 2 + 0.02, BIN_Z = 3.4, X0 = -17, X1 = 15.4;
 scene.add(new THREE.HemisphereLight(0xbcd2ff, 0x232c40, 0.8));
 const sun = new THREE.DirectionalLight(0xfff4e6, 1.8); sun.position.set(-8, 22, 14); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 16, bottom: -16, near: 1, far: 60 }); sun.shadow.bias = -0.0004; scene.add(sun);
@@ -268,15 +274,15 @@ for (const st of STATIONS) {
   S3[st.id] = { g, stripM, coneM, lamp, figs, pusher, busy: 0, push: 0 };
 }
 // quality control: a tower with a turning ring, and the feedback line on the floor
-const QCP = new THREE.Vector3(5.3, 0, 6.9), qcG = new THREE.Group(); qcG.position.copy(QCP); scene.add(qcG);
+const QCP = new THREE.Vector3(6.3, 0, 6.9), qcG = new THREE.Group(); qcG.position.copy(QCP); scene.add(qcG);
 box(2.6, 0.3, 2.6, mat(0x13241f, { roughness: 0.6 }), 0, 0.15, 0, qcG);
 const qcM = new THREE.MeshStandardMaterial({ color: 0x1b3a31, emissive: HEX.qc, emissiveIntensity: 0.35, roughness: 0.35, metalness: 0.4 });
 const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 2.4, 28), qcM); tower.position.y = 1.5; tower.castShadow = true; qcG.add(tower);
 const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.06, 12, 64), new THREE.MeshStandardMaterial({ color: HEX.qc, emissive: HEX.qc, emissiveIntensity: 0.9 })); ring.position.y = 2.2; ring.rotation.x = Math.PI / 2.3; qcG.add(ring);
 const qcLight = new THREE.PointLight(HEX.qc, 0.9, 9, 2); qcLight.position.set(0, 2.6, 0); qcG.add(qcLight);
 const lineM = new THREE.MeshStandardMaterial({ color: HEX.qc, emissive: HEX.qc, emissiveIntensity: 0.6, transparent: true, opacity: 0.55 });
-box(6.4 + 13, 0.04, 0.09, lineM, (6.4 - 13) / 2, 0.04, QCP.z);
-for (const st of STATIONS.slice(0, 5)) box(0.09, 0.04, QCP.z + 2.25, lineM, st.x - st.w / 2 - 0.35, 0.04, (QCP.z - 2.25) / 2);
+box(7.2 + 16.2, 0.04, 0.09, lineM, (7.2 - 16.2) / 2, 0.04, QCP.z);
+for (const st of STATIONS.slice(0, LAST)) box(0.09, 0.04, QCP.z + 2.25, lineM, st.x - st.w / 2 - 0.35, 0.04, (QCP.z - 2.25) / 2);
 
 // ---------------------------------------------------------------- labels over the scene
 const labels = [];
@@ -298,7 +304,7 @@ function fit() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h;
   // far enough back that the whole line (about 34 units long) fits the width
-  narrow = w < 560 && !reduce; TARGET.y = narrow ? 2.9 : 1.5; const half = narrow ? 8.2 : 17.2, vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect), dist = half / Math.tan(hfov / 2);
+  narrow = w < 560 && !reduce; TARGET.y = narrow ? 2.9 : 1.5; const half = narrow ? 8.2 : 17.9, vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect), dist = half / Math.tan(hfov / 2);
   const dir = new THREE.Vector3(0.05, 0.62, 1).normalize(); camera.position.copy(TARGET).addScaledVector(dir, dist); camera.far = dist * 4; camera.updateProjectionMatrix(); camera.lookAt(TARGET); if (controls) controls.update(); userMoved = false;
 }
 new ResizeObserver(fit).observe(stage); fit();
@@ -317,11 +323,11 @@ function spawn(next = 1, x = STATIONS[0].x) { const tk = TICKERS[seq++ % TICKERS
 function kill(c) { scene.remove(c.mesh); c.m.tex.dispose(); for (const k of new Set(c.m.list)) k.dispose(); c.dead = true; }
 function orb(from, to, col, ms) { const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshBasicMaterial({ color: col })); m.position.copy(from); linAll(m); scene.add(m); orbs.push({ m, from: from.clone(), to: to.clone(), t0: t, ms }); }
 function tally() { $("nIn").textContent = counts.in; $("nStop").textContent = counts.stop; $("nOut").textContent = counts.out; for (const id in binLabels) binLabels[id].textContent = `${stopBy[id] || 0} stopped`; }
-const SLOTS = []; for (const y of [0.74, 1.64, 2.54]) for (const dx of [-1.05, 0, 1.05]) SLOTS.push(new THREE.Vector3(STATIONS[5].x + dx, y + CR.h / 2, RACK_Z));
+const SLOTS = []; for (const y of [0.74, 1.64, 2.54]) for (const dx of [-1.05, 0, 1.05]) SLOTS.push(new THREE.Vector3(STATIONS[LAST].x + dx, y + CR.h / 2, RACK_Z));
 function step(dt) {
   t += dt;
   if (t >= nextSpawn) { const c = spawn(); log(c.tk, true, "picked by the swing scan"); nextSpawn = t + 2600; S3.scan.pulse = t + 700; }
-  if (t >= nextGrade) { const st = STATIONS[Math.floor(Math.random() * 5)]; orb(new THREE.Vector3(QCP.x, 0.3, QCP.z), new THREE.Vector3(st.x - st.w / 2 - 0.35, 0.3, QCP.z), HEX.qc, 1200); nextGrade = t + 1500; }
+  if (t >= nextGrade) { const st = STATIONS[Math.floor(Math.random() * LAST)]; orb(new THREE.Vector3(QCP.x, 0.3, QCP.z), new THREE.Vector3(st.x - st.w / 2 - 0.35, 0.3, QCP.z), HEX.qc, 1200); nextGrade = t + 1500; }
   for (const c of crates) {
     const p = c.mesh.position;
     if (c.phase === "move") { const st = STATIONS[c.next], tx = st.id === "paper" ? st.x - 0.4 : st.x; p.x = Math.min(tx, p.x + 0.0026 * dt);
@@ -357,14 +363,14 @@ function draw() {
   const w = stage.clientWidth, h = stage.clientHeight, v = new THREE.Vector3();
   for (const l of labels) { v.copy(l.pos).project(camera); const vis = v.z < 1 && v.x > -1.15 && v.x < 1.15; l.el.hidden = !vis; if (vis) { l.el.style.left = `${((v.x * 0.5 + 0.5) * w).toFixed(1)}px`; l.el.style.top = `${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px`; } }
 }
-function frame(now) { const dt = Math.min(60, now - last); last = now; if (running) { step(dt * speed); if (!userMoved && !reduce) { const px = narrow ? Math.sin(now / 6500) * 10.5 : 0; camera.position.x += px - TARGET.x; TARGET.x = px; const a = narrow ? 0 : Math.sin(now / 9000) * 0.1, d = camera.position.distanceTo(TARGET), y = camera.position.y - TARGET.y, r = Math.sqrt(Math.max(0.01, d * d - y * y)); camera.position.set(TARGET.x + Math.sin(a + 0.05) * r, camera.position.y, TARGET.z + Math.cos(a + 0.05) * r); camera.lookAt(TARGET); } }
+function frame(now) { const dt = Math.min(60, now - last); last = now; if (running) { step(dt * speed); if (!userMoved && !reduce) { const px = narrow ? Math.sin(now / 7000) * 11.2 : 0; camera.position.x += px - TARGET.x; TARGET.x = px; const a = narrow ? 0 : Math.sin(now / 9000) * 0.1, d = camera.position.distanceTo(TARGET), y = camera.position.y - TARGET.y, r = Math.sqrt(Math.max(0.01, d * d - y * y)); camera.position.set(TARGET.x + Math.sin(a + 0.05) * r, camera.position.y, TARGET.z + Math.cos(a + 0.05) * r); camera.lookAt(TARGET); } }
   draw(); requestAnimationFrame(frame); }
 function setRun(on) { running = on; $("play").textContent = on ? "Pause" : "Play"; $("play").setAttribute("aria-pressed", String(on)); }
 function reset() { for (const c of crates) kill(c); crates = []; shelf = []; for (const o of orbs) scene.remove(o.m); orbs = []; t = 0; seq = 0; counts = { in: 0, stop: 0, out: 0 }; stopBy = {}; for (const id in S3) { S3[id].busy = 0; S3[id].push = 0; S3[id].pulse = 0; }
   $("log").textContent = "";
   // a floor already at work: crates on the way to each machine and a few positions on the rack
-  for (let i = 4; i >= 1; i--) spawn(i, STATIONS[i].x - STATIONS[i].w / 2 - 0.9 - i * 0.15);
-  for (let i = 0; i < 3; i++) { const c = spawn(5, 0); c.phase = "stored"; c.slot = i; c.mesh.position.copy(SLOTS[i]); shelf.push(c); counts.out++; }
+  for (let i = LAST - 1; i >= 1; i--) spawn(i, STATIONS[i].x - STATIONS[i].w / 2 - 0.9 - i * 0.15);
+  for (let i = 0; i < 3; i++) { const c = spawn(LAST, 0); c.phase = "stored"; c.slot = i; c.mesh.position.copy(SLOTS[i]); shelf.push(c); counts.out++; }
   nextSpawn = 900; nextGrade = 1500; tally(); }
 $("play").onclick = () => setRun(!running);
 $("speed").onclick = (e) => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; e.currentTarget.textContent = `Speed ${speed}×`; };

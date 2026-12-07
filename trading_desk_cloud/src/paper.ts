@@ -3,6 +3,7 @@
 import { deepDecision, swingGate, type GateVerdict } from "./deepmap";
 import { deepGate, logGate } from "./deepscore";
 import { redflagFor, type RedflagState } from "./redflag";
+import { logSwingCheck, swingCheck, swingReads, type SwingRead } from "./ml/engine";
 import { rangeAdjust, rangeFor, rangeRecord, type RangeStatus } from "./range";
 import { candles, isCrypto, latestPrice } from "./market";
 import { activeRules, ruleBlocks } from "./strategy";
@@ -574,7 +575,7 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
   if (!briefs.length) return;
   // The debate gate: a swing plan is traded only after a fresh Deep Analysis agrees. A brief whose analyses are still
   // running waits (up to two hours); the swing scan runs after the close, so nothing is lost by waiting.
-  const gcfg = await deskConfig(db), gateOn = gcfg.swing_requires_deep && !!opts.deepReady, flagOn = gcfg.swing_redflag && !!opts.agentReady, verdicts = new Map<string, DeepVerdict>(), flagsOf = new Map<string, RedflagState>();
+  const gcfg = await deskConfig(db), gateOn = gcfg.swing_requires_deep && !!opts.deepReady, flagOn = gcfg.swing_redflag && !!opts.agentReady, mlOn = gcfg.swing_ml_check, verdicts = new Map<string, DeepVerdict>(), flagsOf = new Map<string, RedflagState>();
   if (gateOn || flagOn) {
     const ready: typeof briefs = [];
     for (const b of briefs) {
@@ -611,18 +612,22 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
     const paused = edge ? (["day", "swing"] as Horizon[]).filter((h) => edge[h].paused && picks.some((p) => hz(p) === h)) : [];
     if (paused.length) { for (const a of accounts) for (const h of paused) await riskLog(db, a.user, "*", "edge-guard", edge![h].text); for (const h of paused) await queueAlert(db, guardAlert(h, edge![h].text, ny.date)); picks = picks.filter((p) => !paused.includes(hz(p))); }
     if (pol.swing_long_only) picks = picks.filter((p) => !(hz(p) === "swing" && /short/i.test(p.bias || "") && !isCrypto(String(p.symbol || ""))));
-    if (gateOn || flagOn) {
-      // Two checks on every swing pick, and a record of each decision so the gate itself can be judged later
-      // (Deep Analysis › Did the gate help?). The red-flag check can only stop a trade; the debate must agree.
+    // The swing model reads every stock swing pick of this scan, whether or not the check may stop anything: the reads are the record it is judged on.
+    let reads = new Map<string, SwingRead>();
+    try { const syms = picks.filter((p) => hz(p) === "swing" && !isCrypto(String(p.symbol || ""))).map((p) => String(p.symbol || "").toUpperCase()).filter(Boolean); if (syms.length) reads = await swingReads(db, syms); } catch { reads = new Map(); }
+    if (gateOn || flagOn || reads.size) {
+      // Three checks on every swing pick, and a record of each decision so the gate itself can be judged later
+      // (Deep Analysis › Did the gate help?). The red-flag check and the swing model can only stop a trade; the debate must agree.
       const kept: Pick[] = [], fl = flagOn ? flagsOf.get(b.id) ?? (await redflagFor(db, b.id)) : null;
       if (fl && fl.state !== "done" && picks.some((p) => hz(p) === "swing")) for (const a of accounts) await riskLog(db, a.user, "*", "red-flag", `the red-flag check for this scan ${fl.state === "running" ? "did not finish in time" : fl.state === "error" ? `failed (${fl.error || "no answer"})` : "did not run"}: its picks are traded without it`);
       for (const p of picks) {
         if (hz(p) !== "swing" || isCrypto(String(p.symbol || ""))) { kept.push(p); continue; }
         const sym = String(p.symbol || "").toUpperCase(), long = !/short/i.test(p.bias || ""), flag = fl?.state === "done" ? fl.by[sym] ?? null : null;
-        const v = gateOn ? verdicts.get(sym) ?? (await deepVerdict(db, sym)) : null, g = swingGate({ symbol: sym, long, flag, debate: gateOn, verdict: v });
+        const ml = reads.has(sym) ? swingCheck(reads.get(sym)!, long, mlOn) : null; if (ml) await logSwingCheck(db, sym, ny.date, long, ml);
+        const v = gateOn ? verdicts.get(sym) ?? (await deepVerdict(db, sym)) : null, g = swingGate({ symbol: sym, long, flag, ml, debate: gateOn, verdict: v });
         await logGate(db, b.id, sym, ny.date, g.decision, g.why);
         if (g.decision === "approved") { kept.push(gateOn ? { ...p, size_mult: g.mult, setup: `${p.setup ?? ""} · Deep Analysis agrees (${v?.rating}${g.mult < 1 ? `, ${Math.round(g.mult * 100)}% size` : ""})` } : p); continue; }
-        for (const a of accounts) await riskLog(db, a.user, sym, g.decision === "redflag" ? "red-flag" : "debate-gate", `swing plan not traded: ${g.why}`);
+        for (const a of accounts) await riskLog(db, a.user, sym, g.decision === "redflag" ? "red-flag" : g.decision === "ml" ? "ml-check" : "debate-gate", `swing plan not traded: ${g.why}`);
       }
       picks = kept;
     }

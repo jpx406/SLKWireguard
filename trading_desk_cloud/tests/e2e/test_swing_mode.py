@@ -16,7 +16,7 @@ class SwingMode(DeskTest):
         c = get("/config")
         self.assertEqual((c["config"]["desk_mode"], c["config"]["swing_requires_deep"], c["mode"]), ("swing", True, "swing"))
         self.assertIn("Swing mode", c["summary"])
-        self.assertEqual(sorted(c["day_screens"]), ["crypto", "flow", "ml", "monitor", "replay"])
+        self.assertEqual(sorted(c["day_screens"]), ["crypto", "flow", "monitor", "replay"])
         self.assertEqual(sorted(c["intraday_slots"]), ["midday", "open", "power", "premarket", "preopen"])
 
     def test_a_day_trade_plan_is_not_traded_but_a_swing_plan_is(self):

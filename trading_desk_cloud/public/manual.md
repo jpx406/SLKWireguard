@@ -46,14 +46,15 @@ The desk is a **swing desk** by default. It looks for trades that last days, not
 
 1. After the close, the swing scan proposes a few swing plans (long only).
 2. A red-flag check looks at every pick for facts that make a multi-day trade a bad idea: earnings within a week, a new share offering, a guidance cut, a legal blow, a halt, a going-concern warning. It can only stop a trade.
-3. Deep Analysis debates every pick (up to the limit per scan): a bull and a bear argue for two rounds, a risk desk comments, a manager gives a rating. A plan is traded on the paper account only if the debate agrees (manager Buy or Overweight, trader Buy).
-4. The position has a stop 2 × daily ATR away and a target at least 3 times the risk. It stays open up to 20 sessions.
+3. The swing model (machine learning: a neural network and boosted decision trees) reads every pick. It can only stop a trade, and only while it has a proven edge and is at least 70% confident against the pick. Until it has that edge it only watches, and its reads are recorded on ML Signals.
+4. Deep Analysis debates every pick (up to the limit per scan): a bull and a bear argue for two rounds, a risk desk comments, a manager gives a rating. A plan is traded on the paper account only if the debate agrees (manager Buy or Overweight, trader Buy).
+5. The position has a stop 2 × daily ATR away and a target at least 3 times the risk. It stays open up to 20 sessions.
 
 **What is off**
 
 - Day-trade plans and candle signals are not traded automatically.
 - The pre-market, pre-open, open, midday and power-hour routines do not run.
-- Monitor, Options Flow, ML Signals, Replay and Crypto are hidden from the menu.
+- Monitor, Options Flow, Replay and Crypto are hidden from the menu. ML Signals stays, because its swing model checks every swing pick.
 - Positions are not closed at the end of the day.
 
 **What you do each day.** Open **Invest** once, after the close or before the open. Read the recommendations and the open positions. That is all swing mode asks of you.
@@ -64,6 +65,7 @@ The desk is a **swing desk** by default. It looks for trades that last days, not
 
 - **Mode**: "Swing" or "Day trading and swing". The second brings back every screen and routine.
 - **Red-flag check on every swing pick**: untick it to trade without the check.
+- **Swing model check on every swing pick**: untick it so the model never stops a pick. Its reads are still recorded.
 - **A swing plan is traded only after a fresh Deep Analysis agrees**: untick it to trade swing plans without the debate.
 
 **Is the gate worth it?** Open **Deep Analysis**. The scorecard compares every rating with SPY over the same sessions, because a rising market lifts most stocks. "Did the gate help?" compares the picks the gate let through with the picks it stopped. It gives a verdict once 20 of each have been checked, about two to three months. Until 20 bullish ratings have been checked, plans trade at half size.
@@ -183,7 +185,7 @@ The **Cleanest now** chip is the market radar: every symbol ranked by liquidity,
 
 ## 4. Dashboard
 
-**How it works** (Home, third tab) is an animated 3D picture of the desk as a factory. Each crate is one stock idea. It rides a conveyor from the swing scan to the paper account, and each station can push it off the line: the range gauge, the red-flag check, the debate room and the risk gate. People in hard hats are Claude agents following skills; monitors are statistical models; server cabinets are plain code with fixed rules. Click a station label to read what it does. Drag to look around; Pause, Speed and Restart shift are above the picture. It is a simulation with example tickers and made-up stop rates, not your desk's record: the real figures are on Deep Analysis, Kronos and Performance.
+**How it works** (Home, third tab) is an animated 3D picture of the desk as a factory. Each crate is one stock idea. It rides a conveyor from the swing scan to the paper account, and each station can push it off the line: the range gauge, the red-flag check, the swing model, the debate room and the risk gate. People in hard hats are Claude agents following skills; monitors are statistical models; server cabinets are plain code with fixed rules. Click a station label to read what it does. Drag to look around; Pause, Speed and Restart shift are above the picture. It is a simulation with example tickers and made-up stop rates, not your desk's record: the real figures are on Deep Analysis, Kronos and Performance.
 
 **What it is.** The overview. Use it at the start and end of the day.
 
@@ -617,7 +619,8 @@ Two computer models learn from price history: a **neural network** and **boosted
 
 ### The two jobs
 
-- **Direction model:** for each symbol, will the price rise by a meaningful amount before it falls by the same amount over the next five days? It answers **BUY**, **SELL** or **HOLD**. It says BUY or SELL only when it is at least 70% sure (you can change that number); otherwise HOLD.
+- **Swing model:** for each symbol, will the price rise 2 ATR before it falls 2 ATR within 20 sessions (the same distances as the desk's swing stop)? It reads 42 things about the chart, including what a swing trader looks at: the 200-day trend, the 52-week range, momentum over three and six months, the volatility regime, trend strength and the state of the market. Its neural network has three hidden layers. It also works as a station in the swing decision chain (**Swing check** on this screen): every swing pick of a scan is read, a proven and confident read against the pick stops it, and each read is settled after 20 sessions so you can see whether the picks the model opposed really did worse. If the card says "retrain needed", press Train swing model.
+- **Older wording (direction model):** the same model. Will the price rise by a meaningful amount before it falls by the same amount? It answers **BUY**, **SELL** or **HOLD**. It says BUY or SELL only when it is at least 70% sure (you can change that number); otherwise HOLD.
 - **Candle-signal filter:** grades each candle signal the desk finds as **A**, **B**, **C** or **skip**, from how similar signals did before.
 
 ### Display only, or proven

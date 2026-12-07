@@ -75,7 +75,7 @@ export function gateCompare(rows: GateRow[]) {
   const grp = (pred: (d: string) => boolean, label: string) => { const rs = rows.filter((r) => pred(r.decision)), cell = (k: "10" | "20") => { const v = rs.filter((r) => r[`r${k}`] !== null && r[`b${k}`] !== null).map((r) => r[`r${k}`]! - r[`b${k}`]!);
     return { n: v.length, avg_excess: v.length ? Math.round((v.reduce((a, x) => a + x, 0) / v.length) * 100) / 100 : null, beat_pct: v.length ? Math.round((v.filter((x) => x > 0).length / v.length) * 100) : null }; };
     return { label, picks: rs.length, d10: cell("10"), d20: cell("20") }; };
-  const groups = [grp((d) => d === "approved", "Let through"), grp((d) => d === "debate", "Stopped by the debate"), grp((d) => d === "redflag", "Stopped by the red-flag check"), grp((d) => d === "no-analysis", "Stopped: no analysis was run")];
+  const groups = [grp((d) => d === "approved", "Let through"), grp((d) => d === "debate", "Stopped by the debate"), grp((d) => d === "redflag", "Stopped by the red-flag check"), grp((d) => d === "ml", "Stopped by the swing model"), grp((d) => d === "no-analysis", "Stopped: no analysis was run")];
   const a = groups[0].d10, st = rows.filter((r) => r.decision !== "approved" && r.r10 !== null && r.b10 !== null).map((r) => r.r10! - r.b10!), sAvg = st.length ? st.reduce((x, y) => x + y, 0) / st.length : null;
   const verdict = a.n < GATE_MIN || st.length < GATE_MIN ? `Too early to say: ${a.n} let through and ${st.length} stopped picks have been checked after 10 sessions (${GATE_MIN} of each needed).`
     : a.avg_excess! > sAvg! ? `The gate has helped so far: picks it let through did ${a.avg_excess}% against SPY, picks it stopped ${Math.round(sAvg! * 100) / 100}%.`
@@ -83,7 +83,7 @@ export function gateCompare(rows: GateRow[]) {
   return { groups: groups.filter((g) => g.picks), verdict };
 }
 /** Record what the gate decided for one swing pick (once per scan and symbol). */
-export async function logGate(db: D1Database, briefId: string, symbol: string, day: string, decision: "approved" | "debate" | "redflag" | "no-analysis", reason: string) {
+export async function logGate(db: D1Database, briefId: string, symbol: string, day: string, decision: "approved" | "debate" | "redflag" | "ml" | "no-analysis", reason: string) {
   try { await ensureDeepScore(db); let px: number | null = null; try { const v = await latestPrice(symbol); px = v > 0 ? v : null; } catch { px = null; }
     await db.prepare("INSERT OR IGNORE INTO deep_gate_log (brief_id, symbol, day, decision, reason, price) VALUES (?, ?, ?, ?, ?, ?)").bind(briefId, symbol, day, decision, reason.slice(0, 300), px).run(); } catch { /* the record is optional */ }
 }

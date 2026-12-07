@@ -10,7 +10,7 @@ const { chromium, checker, openApp, go, api, settle } = require('./lib.cjs');
   t.eq(await page.evaluate(() => document.body.dataset.deskMode), 'swing', 'the desk starts in swing mode');
   t.eq(await page.evaluate(() => state.nav.main), 'invest', 'swing mode opens on Invest');
   const lab = await tabs('Lab'), charts = await tabs('Charts'), ideas = await tabs('Ideas');
-  t.ok(!lab.includes('Replay') && !lab.includes('ML Signals') && lab.includes('Kronos') && lab.includes('Strategies') && lab.includes('Quant & Pairs'), 'Lab shows Strategies, Kronos and Quant & Pairs', lab);
+  t.ok(!lab.includes('Replay') && lab.includes('ML Signals') && lab.includes('Kronos') && lab.includes('Strategies') && lab.includes('Quant & Pairs'), 'Lab shows Strategies, ML Signals, Kronos and Quant & Pairs', lab);
   t.ok(!charts.includes('Monitor') && !charts.includes('Crypto'), 'Charts has no Monitor or Crypto tab', charts);
   t.ok(!ideas.includes('Options Flow') && ideas.includes('Deep Analysis'), 'Ideas has no Options Flow tab', ideas);
   await go(app, 'invest', 3500);

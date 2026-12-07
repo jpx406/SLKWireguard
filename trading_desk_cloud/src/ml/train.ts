@@ -8,10 +8,12 @@
 //     TRAINING period, never the validation period, so the validation numbers are untouched until the final score.
 //  4. A model may drive trades only if its confident calls beat the base rate by a margin on enough validation
 //     signals and made money after costs. Otherwise it is shown but marked as having no proven edge.
-import { CLASSES, FEATURES, SIGNAL_FEATURES, WARMUP, featureRows, labelAt, type Bar, type LabelSpec } from "./features";
+import { CLASSES, FEATURES, SIGNAL_FEATURES, SWING_FEATURES, WARMUP, featureRows, labelAt, swingRows, type Bar, type LabelSpec, type Row } from "./features";
 import { K, fitTemperature, gbdtLogits, gbdtPredict, mlpLogits, mlpPredict, trainGbdt, trainMlp, type GbdtJson, type MlpJson } from "./models";
 
 export type Profile = { id: "swing" | "intraday"; interval: "1d" | "60m"; days: number; label: LabelSpec; title: string };
+/** The swing model: the wider feature list and a deeper network (three hidden layers) with one more level in the trees. */
+export const SWING_FIT = { features: SWING_FEATURES, rows: swingRows, hidden: [48, 24, 12], depth: 4 };
 export const PROFILES: Record<string, Profile> = {
   // The swing label mirrors the swing trade the desk actually places (exits.ts): 2 ATR either way within 20 sessions.
   swing: { id: "swing", interval: "1d", days: 1500, label: { horizon: 20, atr_mult: 2, min_pct: 0.02 }, title: "Swing (daily bars, 2 ATR within 20 days)" },
@@ -20,9 +22,9 @@ export const PROFILES: Record<string, Profile> = {
 export const COST = 0.0008; // round-trip cost assumed per trade (8 basis points), for the "made money after costs" test
 
 export type Sample = { t: number; end: number; sym: string; x: number[]; y: number; fwd: number };
-export function buildSamples(sym: string, bars: Bar[], market: Bar[] | null, spec: LabelSpec): Sample[] {
+export function buildSamples(sym: string, bars: Bar[], market: Bar[] | null, spec: LabelSpec, rowsOf: (b: Bar[], m?: Bar[] | null) => Row[] = featureRows): Sample[] {
   const out: Sample[] = [];
-  for (const r of featureRows(bars, market)) { const l = labelAt(bars, r.i, r.atr_pct, spec); if (l) out.push({ t: r.time, end: bars[r.i + spec.horizon].time, sym, x: r.x, y: l.y, fwd: l.fwd }); }
+  for (const r of rowsOf(bars, market)) { const l = labelAt(bars, r.i, r.atr_pct, spec); if (l) out.push({ t: r.time, end: bars[r.i + spec.horizon].time, sym, x: r.x, y: l.y, fwd: l.fwd }); }
   return out;
 }
 
@@ -66,12 +68,12 @@ export function score(P: number[][], S: Sample[], threshold: number): Score {
 export type Report = {
   profile: string; title: string; trained_at: number; symbols: number; samples: { train: number; inner: number; valid: number }; period: { train_from: number; train_to: number; valid_from: number; valid_to: number };
   base_rate: { down: number; flat: number; up: number }; threshold: number; scores: { mlp: Score; gbdt: Score; ensemble: Score }; winner: ModelJson["winner"]; why_winner: string;
-  edge: boolean; edge_reason: string; importance: { feature: string; gbdt_gain: number; mlp_drop: number }[]; mlp_epochs: number; gbdt_rounds: number; train_ms: number;
+  edge: boolean; edge_reason: string; importance: { feature: string; gbdt_gain: number; mlp_drop: number }[]; mlp_epochs: number; gbdt_rounds: number; train_ms: number; features?: string[]; layers?: number[];
 };
 
 /** Train both models on pooled samples and score them on the untouched last part of the timeline. */
-export function trainAll(profile: Profile, samples: Sample[], o: { threshold?: number; valid_share?: number; max_train?: number; seed?: number; fast?: boolean } = {}): { model: ModelJson; report: Report } {
-  const t0 = Date.now(), threshold = o.threshold ?? 0.7, S = samples.slice().sort((a, b) => a.t - b.t);
+export function trainAll(profile: Profile, samples: Sample[], o: { threshold?: number; valid_share?: number; max_train?: number; seed?: number; fast?: boolean; features?: readonly string[]; hidden?: number[]; depth?: number } = {}): { model: ModelJson; report: Report } {
+  const t0 = Date.now(), threshold = o.threshold ?? 0.7, FEAT = o.features ?? FEATURES, S = samples.slice().sort((a, b) => a.t - b.t);
   if (S.length < 600) throw new Error(`Only ${S.length} labelled bars: not enough history to train on.`);
   const cut = S[Math.floor(S.length * (1 - (o.valid_share ?? 0.2)))].t;
   const valid = S.filter((s) => s.t >= cut), pre = S.filter((s) => s.end < cut); // embargo: a training label may not look past the cut
@@ -81,7 +83,7 @@ export function trainAll(profile: Profile, samples: Sample[], o: { threshold?: n
   if (o.max_train && train.length > o.max_train) train = train.slice(train.length - o.max_train); // keep the most recent rows
   const scaler = fitScaler(train.map((s) => s.x)), Z = (a: Sample[]) => a.map((s) => scale(scaler, s.x)), Y = (a: Sample[]) => a.map((s) => s.y);
   const Xt = Z(train), Xi = Z(inner), Xv = Z(valid), yt = Y(train), yi = Y(inner);
-  const nn = trainMlp(Xt, yt, Xi, yi, { seed: o.seed ?? 7, epochs: o.fast ? 12 : 60 }), gb = trainGbdt(Xt, yt, Xi, yi, { seed: (o.seed ?? 7) + 4, rounds: o.fast ? 40 : 200 });
+  const nn = trainMlp(Xt, yt, Xi, yi, { seed: o.seed ?? 7, epochs: o.fast ? 12 : 60, hidden: o.hidden }), gb = trainGbdt(Xt, yt, Xi, yi, { seed: (o.seed ?? 7) + 4, rounds: o.fast ? 40 : 200, depth: o.depth });
   nn.model.T = fitTemperature(Xi.map((x) => mlpLogits(nn.model, x)), yi); gb.model.T = fitTemperature(Xi.map((x) => gbdtLogits(gb.model, x)), yi);
   const Pm = Xv.map((x) => mlpPredict(nn.model, x)), Pg = Xv.map((x) => gbdtPredict(gb.model, x)), Pe = Pm.map((p, i) => p.map((v, k) => (v + Pg[i][k]) / 2));
   const scores = { mlp: score(Pm, valid, threshold), gbdt: score(Pg, valid, threshold), ensemble: score(Pe, valid, threshold) };
@@ -98,15 +100,15 @@ export function trainAll(profile: Profile, samples: Sample[], o: { threshold?: n
     : !edge ? `Confident calls were right ${pct(w.precision)} of the time against ${pct(mix)} for chance in the same direction, averaging ${w.avg_return_pct}% per trade after costs: no proven edge, so the model is display-only.`
     : `Confident calls were right ${pct(w.precision)} of the time against ${pct(mix)} for chance, averaging +${w.avg_return_pct}% per trade after costs, on ${w.signals} validation signals.`;
   // What drives it: tree gain, and how much the network's validation accuracy drops when one feature is scrambled.
-  const model: ModelJson = { features: [...FEATURES], scaler, mlp: nn.model, gbdt: gb.model, winner, threshold };
+  const model: ModelJson = { features: [...FEAT], scaler, mlp: nn.model, gbdt: gb.model, winner, threshold };
   const sub = Xv.length > 1500 ? Xv.filter((_, i) => i % Math.ceil(Xv.length / 1500) === 0) : Xv, subY = valid.length > 1500 ? valid.filter((_, i) => i % Math.ceil(valid.length / 1500) === 0) : valid;
   const acc = (rows: number[][]) => { let ok = 0; for (let i = 0; i < rows.length; i++) { const p = mlpPredict(nn.model, rows[i]); let a = 0; for (let k = 1; k < K; k++) if (p[k] > p[a]) a = k; if (a === subY[i].y) ok++; } return ok / Math.max(rows.length, 1); };
-  const baseAcc = acc(sub), importance = FEATURES.map((feature, f) => { const col = sub.map((r) => r[f]); const perm = sub.map((r, i) => { const c = r.slice(); c[f] = col[(i * 7919 + 13) % col.length]; return c; }); return { feature, gbdt_gain: r4(gb.model.gain[f]), mlp_drop: r4(Math.max(0, baseAcc - acc(perm))) }; })
+  const baseAcc = acc(sub), importance = FEAT.map((feature, f) => { const col = sub.map((r) => r[f]); const perm = sub.map((r, i) => { const c = r.slice(); c[f] = col[(i * 7919 + 13) % col.length]; return c; }); return { feature, gbdt_gain: r4(gb.model.gain[f]), mlp_drop: r4(Math.max(0, baseAcc - acc(perm))) }; })
     .sort((a, b) => b.gbdt_gain + b.mlp_drop * 2 - (a.gbdt_gain + a.mlp_drop * 2));
   const report: Report = {
     profile: profile.id, title: profile.title, trained_at: Math.floor(Date.now() / 1000), symbols, samples: { train: train.length, inner: inner.length, valid: valid.length },
     period: { train_from: train[0].t, train_to: train[train.length - 1].t, valid_from: valid[0].t, valid_to: valid[valid.length - 1].t }, base_rate: { down: r4(base[0]), flat: r4(base[1]), up: r4(base[2]) }, threshold, scores, winner,
-    why_winner: enough ? "best precision on confident calls" : "best F1 on UP and DOWN (too few confident calls to rank on precision)", edge, edge_reason, importance, mlp_epochs: nn.epochs, gbdt_rounds: gb.rounds, train_ms: Date.now() - t0,
+    why_winner: enough ? "best precision on confident calls" : "best F1 on UP and DOWN (too few confident calls to rank on precision)", edge, edge_reason, importance, mlp_epochs: nn.epochs, gbdt_rounds: gb.rounds, train_ms: Date.now() - t0, features: [...FEAT], layers: nn.model.sizes,
   };
   return { model, report };
 }

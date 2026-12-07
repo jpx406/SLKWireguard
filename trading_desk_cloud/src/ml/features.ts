@@ -57,6 +57,59 @@ export function featureRows(bars: Bar[], market?: Bar[] | null): Row[] {
   return out;
 }
 
+// ------------------------------------------------------------------------------------------------ swing features
+// The swing model holds for up to 20 sessions, so it also reads what a swing trader reads: the long trend (200-day
+// average, the 50/200 regime, the 52-week range), momentum over 3 and 6 months, the volatility regime, trend strength
+// (ADX), who is in control of the volume, and the market's own longer state. Same rule as above: bar i uses bars 0..i.
+export const SWING_EXTRA = [
+  "ret60", "ret120", "sma200_dist", "sma50_200", "hi252_dist", "lo252_dist", "atr_rank120", "adx14", "up_vol20", "dd60", "ema50_slope20", "bb_width_rank",
+  "mkt_ret60", "rel_strength60", "mkt_rv20", "mkt_dd60",
+] as const;
+export const SWING_FEATURES: string[] = [...FEATURES, ...SWING_EXTRA];
+export const SWING_WARMUP = 252;
+Object.assign(FEATURE_HELP, {
+  ret60: "return over 60 sessions (about 3 months)", ret120: "return over 120 sessions (about 6 months)", sma200_dist: "distance from the 200-day average", sma50_200: "50-day average against the 200-day (trend regime)",
+  hi252_dist: "distance below the 52-week high", lo252_dist: "distance above the 52-week low", atr_rank120: "today's volatility ranked against the last 120 sessions", adx14: "trend strength, ADX(14)",
+  up_vol20: "share of 20-day volume traded on up days", dd60: "drawdown from the 60-day closing high, in ATRs", ema50_slope20: "slope of EMA 50 over 20 sessions", bb_width_rank: "Bollinger band width ranked against the last 120 sessions (squeeze)",
+  mkt_ret60: "market return over 60 sessions", rel_strength60: "60-session return against the market", mkt_rv20: "market 20-day realized volatility", mkt_dd60: "market drawdown from its 60-day high",
+});
+/** Feature rows for the swing model: the common features plus SWING_EXTRA, from bar SWING_WARMUP - 1 on. */
+export function swingRows(bars: Bar[], market?: Bar[] | null): Row[] {
+  const n = bars.length; if (n <= SWING_WARMUP) return [];
+  const base = featureRows(bars, market), c = bars.map((b) => b.close), e50 = ema(c, 50);
+  const tr = bars.map((b, i) => (i ? Math.max(b.high - b.low, Math.abs(b.high - c[i - 1]), Math.abs(b.low - c[i - 1])) : b.high - b.low));
+  const atr = new Array<number>(n); { let a = tr[0]; for (let i = 0; i < n; i++) { a = i < 14 ? (a * i + tr[i]) / (i + 1) : (a * 13 + tr[i]) / 14; atr[i] = a; } }
+  // ADX(14), Wilder's smoothing.
+  const adx = new Array<number>(n).fill(0); { let sp = 0, sm = 0, st = 0, ax = 0;
+    for (let i = 1; i < n; i++) { const up = bars[i].high - bars[i - 1].high, dn = bars[i - 1].low - bars[i].low, pdm = up > dn && up > 0 ? up : 0, mdm = dn > up && dn > 0 ? dn : 0;
+      if (i <= 14) { sp += pdm; sm += mdm; st += tr[i]; } else { sp = sp - sp / 14 + pdm; sm = sm - sm / 14 + mdm; st = st - st / 14 + tr[i]; }
+      const pdi = st ? sp / st : 0, mdi = st ? sm / st : 0, dx = pdi + mdi ? Math.abs(pdi - mdi) / (pdi + mdi) : 0; ax = i <= 28 ? (ax * (i - 1) + dx) / i : (ax * 13 + dx) / 14; adx[i] = ax; } }
+  const pre = new Array<number>(n + 1).fill(0); for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + c[i];
+  const sma = (i: number, k: number) => (pre[i + 1] - pre[i + 1 - k]) / k;
+  const width = new Array<number>(n).fill(0); for (let i = 19; i < n; i++) { const m = sma(i, 20); let q = 0; for (let k = i - 19; k <= i; k++) q += (c[k] - m) ** 2; width[i] = m ? (4 * Math.sqrt(q / 20)) / m : 0; }
+  const rank = (v: number[], i: number, k: number) => { let below = 0; for (let j = i - k + 1; j <= i; j++) if (v[j] < v[i]) below++; return below / (k - 1) - 0.5; };
+  const atrPct = atr.map((a, i) => a / c[i]);
+  let mk: { t: number[]; c: number[] } | null = null; if (market && market.length > SWING_WARMUP) mk = { t: market.map((b) => b.time), c: market.map((b) => b.close) };
+  const out: Row[] = []; let j = 0;
+  for (const r of base) {
+    const i = r.i; if (i < SWING_WARMUP - 1) continue;
+    const A = atr[i] || c[i] * 0.01, s200 = sma(i, 200), s50 = sma(i, 50);
+    let hi = -Infinity, lo = Infinity; for (let k = i - 251; k <= i; k++) { if (bars[k].high > hi) hi = bars[k].high; if (bars[k].low < lo) lo = bars[k].low; }
+    let hc60 = -Infinity; for (let k = i - 59; k <= i; k++) if (c[k] > hc60) hc60 = c[k];
+    let uv = 0, tv = 0; for (let k = i - 19; k <= i; k++) { tv += bars[k].volume; if (c[k] > c[k - 1]) uv += bars[k].volume; }
+    let m60 = 0, mrv = 0, mdd = 0;
+    if (mk) { while (j + 1 < mk.t.length && mk.t[j + 1] <= bars[i].time) j++;
+      if (j >= 60 && mk.t[j] <= bars[i].time) { m60 = clamp(mk.c[j] / mk.c[j - 60] - 1, -1, 1); let q = 0, mh = -Infinity; for (let k = j - 19; k <= j; k++) { const d = Math.log(mk.c[k] / mk.c[k - 1]); q += d * d; } for (let k = j - 59; k <= j; k++) if (mk.c[k] > mh) mh = mk.c[k]; mrv = clamp(Math.sqrt(q / 20) * Math.sqrt(252), 0, 2); mdd = clamp(mk.c[j] / mh - 1, -1, 0); } }
+    const r60 = clamp(c[i] / c[i - 60] - 1, -1, 1);
+    out.push({ ...r, x: [...r.x,
+      r60, clamp(c[i] / c[i - 120] - 1, -1, 2), clamp(c[i] / s200 - 1, -1, 1), clamp(s50 / s200 - 1, -1, 1), clamp(c[i] / hi - 1, -1, 0), clamp(c[i] / lo - 1, 0, 3),
+      rank(atrPct, i, 120), clamp(adx[i], 0, 1), tv ? uv / tv - 0.5 : 0, clamp((c[i] - hc60) / A, -20, 0), clamp((e50[i] - e50[i - 20]) / A, -12, 12), rank(width, i, 120),
+      m60, mk ? clamp(r60 - m60, -1, 1) : 0, mrv, mdd,
+    ] });
+  }
+  return out;
+}
+
 export type LabelSpec = { horizon: number; atr_mult: number; min_pct: number };
 /** Triple-barrier label: UP (2) if price reaches +t before -t within `horizon` bars, DOWN (0) for the reverse, FLAT (1) otherwise.
  *  t = max(min_pct, atr_mult × ATR%), so a "move" means the same thing for a quiet stock and a wild one.

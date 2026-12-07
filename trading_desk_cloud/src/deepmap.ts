@@ -61,11 +61,13 @@ export function reportRating(text: string): string | null {
 
 // ---- The swing gate: what happens to one swing pick of a scan. Pure, so every branch is unit-tested.
 export type GateVerdict = { state: "none" | "running" | "done"; action: "long" | "short" | "none"; mult: number; rating: string | null; why: string };
-export type GateDecision = { decision: "approved" | "redflag" | "debate" | "no-analysis"; why: string; mult: number };
-/** The red-flag check can only stop a long; the debate, when it is required, must be finished, agree with the side and carry weight. */
-export function swingGate(x: { symbol: string; long: boolean; flag?: { veto: boolean; text: string } | null; debate: boolean; verdict?: GateVerdict | null }): GateDecision {
+export type GateDecision = { decision: "approved" | "redflag" | "ml" | "debate" | "no-analysis"; why: string; mult: number };
+/** The red-flag check can only stop a long; the swing model can only stop a pick (and only a proven model does: see
+ *  ml/engine.ts swingCheck); the debate, when it is required, must be finished, agree with the side and carry weight. */
+export function swingGate(x: { symbol: string; long: boolean; flag?: { veto: boolean; text: string } | null; ml?: { veto: boolean; text: string } | null; debate: boolean; verdict?: GateVerdict | null }): GateDecision {
   if (x.flag?.veto && x.long) return { decision: "redflag", why: x.flag.text, mult: 0 };
-  if (!x.debate) return { decision: "approved", why: x.flag ? x.flag.text : "no debate required", mult: 1 };
+  if (x.ml?.veto) return { decision: "ml", why: x.ml.text, mult: 0 };
+  if (!x.debate) return { decision: "approved", why: [x.flag?.text, x.ml?.text].filter(Boolean).join("; ") || "no debate required", mult: 1 };
   const v = x.verdict;
   if (!v || v.state === "none") return { decision: "no-analysis", why: v?.why || `no Deep Analysis for ${x.symbol} (the scan had more swing picks than the limit per scan, or the run failed)`, mult: 0 };
   if (v.state === "running") return { decision: "no-analysis", why: `the Deep Analysis for ${x.symbol} did not finish in time`, mult: 0 };

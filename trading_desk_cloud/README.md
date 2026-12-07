@@ -24,14 +24,16 @@ In swing mode:
 - Only swing plans are traded automatically: long, stop 2 × daily ATR, target at least 3R, held up to 20 sessions. Positions stay open overnight; nothing is closed at the end of the day.
 - Day-trade plans and candle signals are not traded automatically. The reason is written in the risk log.
 - The intraday routines (pre-market, pre-open, open, midday, power hour) do not run. The after-close swing scan is switched on once, the first time the desk runs in swing mode. It costs one Claude scan per trading day.
-- The menu hides the screens that exist for day trading: Monitor, Options Flow, ML Signals, Replay and Crypto. The app opens on Invest.
+- The menu hides the screens that exist for day trading: Monitor, Options Flow, Replay and Crypto. The app opens on Invest. ML Signals stays under Lab: its swing model checks every swing pick.
 - Manual orders are held by default (no end-of-day close). You can still place any order by hand.
 
 To get day trading back: Invest (or any screen with the desk line) › **Change** › Mode › "Day trading and swing". The hidden screens return at once, without a reload.
 
-### The swing gate: a red-flag check, then the debate
+### The swing gate: a red-flag check, the swing model, then the debate
 
-Every swing pick of a scan goes through two checks before it can be traded automatically. Both are tick boxes under Desk limits › Change.
+Every swing pick of a scan goes through three checks before it can be traded automatically, in this order: red-flag check, swing model, debate. Each is a tick box under Desk limits › Change.
+
+**Swing model check (can only stop a trade, and only once proven).** The machine-learning swing model (`src/ml/`, screen Lab › ML Signals) reads every stock swing pick from its last finished daily bar and answers one question: will the price move 2 ATR up before 2 ATR down within 20 sessions (the swing trade the exit engine places)? `swingCheck` stops a pick only when all three hold: the active model has a proven edge on its validation data, its confidence against the pick's side is at or above the threshold (0.70), and the tick box is on. A model without a proven edge stops nothing. Every read is written to `ml_swing_log` whether or not it stopped anything, and settled after 20 sessions with the same label, so ML Signals shows what the picks the model agreed with, had no view on and opposed went on to do. A stopped pick is in the risk log under "ml-check" and in the gate record as "Stopped by the swing model".
 
 **1. Red-flag check (can only stop a trade).** One short Claude session per scan looks at every swing pick for dated, sourced facts:
 
@@ -302,6 +304,7 @@ The Pine runner can only run in the browser, so a Pine strategy cannot be auto-t
 `src/ml/` holds a complete machine-learning engine written in TypeScript, because the app runs on Cloudflare Workers, which have no Python runtime (so no PyTorch, XGBoost or FastAPI sidecar). The rules it follows are in `.claude/skills/ml-neural-trader/SKILL.md`.
 
 * **Models (`models.ts`):** a multi-layer perceptron (26 inputs → 32 → 16 → 3, ReLU, dropout, weight decay, Adam, trained by backpropagation) and gradient-boosted trees (softmax objective, second-order gains, shrinkage, row and column subsampling, histogram splits). Both stop early and are temperature-calibrated on a slice held out of the training period. A trained model is plain JSON in D1 (about 100 KB).
+* **Swing model (the direction task):** reads 42 inputs: the 26 common ones plus 16 swing inputs (3 and 6 month returns, distance from the 200-day average, the 50/200 regime, distance from the 52-week high and low, volatility rank, ADX, share of volume on up days, drawdown from the 60-day high, EMA 50 slope, Bollinger-width rank, and the market's 60-session return, volatility and drawdown). Its network has three hidden layers (42 → 48 → 24 → 12 → 3) and its trees are one level deeper. It needs 252 sessions of history per symbol. A model stored with the older input list gives no reads; it is retrained at 06:05 UTC on any day it is found stale, and weekly on Sunday. The candle-signal filter keeps the 26 common inputs and the smaller network.
 * **Features (`features.ts`):** 26 causal inputs per bar: returns, RSI, ATR, distance from moving averages, Bollinger position, volume ratio, range position, candle shape, volatility ratio, MACD, gap, streak, and the market's own trend (SPY, or BTC for crypto). The same function builds training rows and the live row.
 * **Validation (`train.ts`):** the split is by time across all symbols (oldest 80% trains, newest 20% validates) with an embargo so no label looks past the cut; the scaler is fitted on training rows only; nothing is shuffled across the cut.
 * **Task 1, direction:** on daily bars, will price reach +1 ATR (at least 1%) before -1 ATR within 5 days? Output is BUY, SELL or HOLD, and BUY/SELL only at or above the confidence threshold (0.70 by default).

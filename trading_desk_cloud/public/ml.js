@@ -1,6 +1,7 @@
 "use strict";
 /* ML Signals: a neural network and boosted trees, trained on price history and judged on data they never saw.
-   Two jobs: a BUY / SELL / HOLD direction model, and a filter that grades the desk's own candle signals. */
+   Two jobs: a BUY / SELL / HOLD swing model (daily bars, 2 ATR either way within 20 sessions) that also checks every
+   swing pick of a scan, and a filter that grades the desk's own candle signals. */
 
 state.ml = { data: null, market: "stocks", busy: false };
 const mlPct = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
@@ -24,8 +25,10 @@ function mlImportance(rep) {
 
 function mlDirectionCard(m) {
   const r = m.report, card = el("section", "fl-card ml-card"), head = el("div", "th-head");
-  head.append(el("h4", null, "Direction model: BUY / SELL / HOLD"), r.edge ? mlStatus("up", "proven edge") : mlStatus("muted", "display only"));
+  head.append(el("h4", null, "Swing model: BUY / SELL / HOLD"), m.needs_retrain ? mlStatus("down", "retrain needed") : r.edge ? mlStatus("up", "proven edge") : mlStatus("muted", "display only"));
   card.append(head, el("p", "small", r.edge_reason));
+  if (m.needs_retrain) card.append(el("div", "msg err small", "This model was trained before the swing inputs were added (200-day trend, 52-week range, 3 and 6 month momentum, volatility regime, ADX, market state). It gives no reads and checks no swing pick until it is retrained: press Train swing model. It also retrains by itself at 06:05 UTC."));
+  else if (r.layers) card.append(el("p", "dim tiny", `${(r.features || []).length} inputs · neural network with ${r.layers.length - 2} hidden layers (${r.layers.slice(1, -1).join(", ")} units) · boosted trees.`));
   card.append(el("p", "dim tiny", `Question: ${/2 ATR/.test(r.title || "") ? "will the price reach +2 ATR (at least 2%) before −2 ATR within 20 days, the same distances as the desk's swing stop" : "will the price reach +1 ATR (at least 1%) before −1 ATR within 5 days (older model: retrain to match the new swing exits)"}? Trained on ${r.symbols} symbols, ${r.samples.train.toLocaleString()} days up to ${mlDay(r.period.train_to)}; judged on ${r.samples.valid.toLocaleString()} later days (${mlDay(r.period.valid_from)} → ${mlDay(r.period.valid_to)}) it never saw. Chance: up ${mlPct(r.base_rate.up)}, down ${mlPct(r.base_rate.down)}, neither ${mlPct(r.base_rate.flat)}.`));
   const rows = ["mlp", "gbdt", "ensemble"].map((k) => { const s = r.scores[k], tr = el("tr"); if (k === r.winner) tr.classList.add("ml-win");
     tr.append(td(ML_NAME[k] + (k === r.winner ? " ✓" : ""), "sym"), td(mlPct(s.accuracy), "num"), td(s.f1_dir.toFixed(2), "num"), td(String(s.gated.signals), "num"), td(mlPct(s.gated.precision), "num"), td(s.gated.avg_return_pct == null ? "—" : `${s.gated.avg_return_pct > 0 ? "+" : ""}${s.gated.avg_return_pct}%`, `num ${s.gated.avg_return_pct > 0 ? "up" : s.gated.avg_return_pct < 0 ? "down" : ""}`)); return tr; });
@@ -83,6 +86,22 @@ function mlGradeTable(m) {
   return box;
 }
 
+/* The swing model as a station of the swing decision chain: what it said about each swing pick, and what those picks did. */
+function mlSwingCheck(d, model) {
+  const sec = el("section", "fl-card"), sc = d.swing_check, head = el("div", "th-head"), proven = !!(model && model.report.edge && !model.needs_retrain);
+  head.append(el("h4", null, "Swing check: the model in the decision chain"), proven ? mlStatus("up", "may stop a pick") : mlStatus("muted", "watching only"));
+  sec.append(head, el("p", "small", proven ? "Every swing pick of a scan is read by the swing model after the red-flag check and before the debate. The model has a proven edge, so a read that is confident against the pick stops it."
+    : "Every swing pick of a scan is read by the swing model after the red-flag check and before the debate. The model has no proven edge on its validation data, so it stops nothing: its reads are only recorded here and judged."));
+  if (!sc || (!sc.recent.length && !sc.open)) { sec.append(el("div", "dim small", "No swing pick has been read yet. Reads appear after the next swing scan.")); return sec; }
+  const R = sc.record, rows = [["Model agreed with the pick", R.agreed], ["No confident view", R.no_view], ["Model was against the pick", R.against]].map(([k, b]) => { const tr = el("tr"), sh = (v) => (b.n ? `${Math.round((v / b.n) * 100)}%` : "—");
+    tr.append(td(k, "sym"), td(String(b.n), "num"), td(sh(b.up), "num up"), td(sh(b.down), "num down"), td(sh(b.flat), "num dim"), td(b.avg_fwd_pct == null ? "—" : `${b.avg_fwd_pct > 0 ? "+" : ""}${b.avg_fwd_pct}%`, `num ${b.avg_fwd_pct > 0 ? "up" : b.avg_fwd_pct < 0 ? "down" : ""}`)); return tr; });
+  const w = el("div", "bd-table-wrap"); w.append(table(["Settled picks", "Count", "2 ATR its way first", "2 ATR against first", "Neither", "Avg 20 sessions"], rows)); sec.append(w);
+  sec.append(el("p", "dim tiny", `Each read is settled after 20 sessions with the model's own question: did the price move 2 ATR in the pick's direction before 2 ATR against it? ${sc.open} read${sc.open === 1 ? " is" : "s are"} still waiting. The check is worth keeping only if the "against" row does clearly worse than the "agreed" row.`));
+  if (sc.recent.length) { const det = el("details"); det.append(el("summary", "small", "Latest reads")); const rr = sc.recent.map((x) => { const tr = el("tr"); tr.append(td(x.day, "small dim"), td(x.symbol, "sym"), td(x.side, "small"), td(x.decision, `sym ${x.decision === "BUY" ? "up" : x.decision === "SELL" ? "down" : "dim"}`), td(`${mlPct(x.p_up)} / ${mlPct(x.p_down)}`, "num small"), td(x.veto ? "stopped" : "passed", x.veto ? "down" : "dim"), td(x.status === "done" ? ["2 ATR against it first", "neither", "2 ATR its way first"][x.side === "short" ? 2 - x.outcome : x.outcome] : x.status, "small dim")); return tr; });
+    const t = el("div", "bd-table-wrap"); t.append(table(["Day", "Symbol", "Pick", "Model", "Up / down", "Check", "Outcome"], rr)); det.append(t); sec.append(det); }
+  return sec;
+}
+
 function renderMl() {
   const host = $("#ml"), d = state.ml.data; if (!d) return;
   host.innerHTML = "";
@@ -90,7 +109,7 @@ function renderMl() {
   host.append(el("p", "small dim", "Two models learn from price history: a neural network and boosted decision trees. They are trained on the older part of the history and judged on the newest part, which they never saw. A model is allowed to influence trades only after it proves itself there; otherwise it is shown for information."));
 
   // Today's reads
-  const sig = d.signals.filter((s) => (mk === "crypto") === /-USD/.test(s.symbol)), sec = el("section", "fl-card"); sec.append(el("h4", null, `Today's direction reads (${mk})`));
+  const sig = d.signals.filter((s) => (mk === "crypto") === /-USD/.test(s.symbol)), sec = el("section", "fl-card"); sec.append(el("h4", null, `Today's swing reads (${mk})`));
   if (!act("direction")) sec.append(el("div", "dim small", admin ? "No model yet. Press Train below." : "No model yet. Ask the admin to train one."));
   else if (!sig.length) sec.append(el("div", "dim small", "No symbols in this watchlist."));
   else {
@@ -101,15 +120,16 @@ function renderMl() {
     sec.append(el("p", "dim tiny", `BUY or SELL only when the model is at least ${mlPct(d.settings.threshold)} sure; otherwise HOLD. ${sig[0]?.proven ? "" : "This model has no proven edge yet: treat the reads as information only."}`));
   }
   host.append(sec);
+  if (mk === "stocks") host.append(mlSwingCheck(d, act("direction")));
   const grid = el("div", "ml-grid"); const a = act("direction"), f = act("filter");
-  grid.append(a ? mlDirectionCard(a) : el("section", "fl-card", "Direction model: not trained yet."), f ? mlFilterCard(f) : el("section", "fl-card", "Candle-signal filter: not trained yet."));
+  grid.append(a ? mlDirectionCard(a) : el("section", "fl-card", "Swing model: not trained yet."), f ? mlFilterCard(f) : el("section", "fl-card", "Candle-signal filter: not trained yet."));
   host.append(grid);
 
   // Controls
   const ctl = el("section", "fl-card"); ctl.append(el("h4", null, "Training and use"));
   if (admin) {
     const row = el("div", "fl-filters");
-    for (const [task, label] of [["direction", "Train direction model"], ["filter", "Train signal filter"]]) { const b = el("button", "ghost small", state.ml.busy === task ? "Training… (up to a minute)" : `${label} (${mk})`); b.disabled = !!state.ml.busy;
+    for (const [task, label] of [["direction", "Train swing model"], ["filter", "Train signal filter"]]) { const b = el("button", "ghost small", state.ml.busy === task ? "Training… (up to a minute)" : `${label} (${mk})`); b.disabled = !!state.ml.busy;
       b.onclick = async () => { state.ml.busy = task; renderMl(); try { await api("/api/ml/train", { method: "POST", body: JSON.stringify({ task, market: mk }) }); } catch (e) { showBanner(e.message); } state.ml.busy = false; loadMl(); }; row.append(b); }
     ctl.append(row);
     const s = d.settings, form = el("div", "ml-settings");

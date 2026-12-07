@@ -36,3 +36,11 @@ trained by backpropagation and gradient-boosted trees with a softmax objective. 
     least 50 settled live signals whose expectancy is above zero at the low end (mean − 1.96 × SE > 0). The label is
     realized R at that fixed hold; a stored model whose feature list differs from `SIGNAL_FEATURES` grades nothing
     until it is retrained; early stopping may not end a fit before its minimum passes / rounds.
+12. **The swing model is a station of the swing decision chain.** The direction task is the swing model: it reads
+    `SWING_FEATURES` (the 26 common inputs plus the 16 in `SWING_EXTRA`, 252 sessions of warm-up) through `swingRows`,
+    with the deeper fit in `SWING_FIT`. The candle-signal filter keeps `FEATURES`; never widen that list for the swing
+    model, or the filter's contract and its live record break. In the chain (`swingGate` in `src/deepmap.ts`, after the
+    red-flag check and before the debate) `swingCheck` may only STOP a pick, and only when the active model has a proven
+    validation edge, is at or above the threshold against the pick's side, and `swing_ml_check` is on. It never adds
+    size and never approves. Every read is logged in `ml_swing_log` and settled with the model's own label; keep that
+    record honest and visible on the screen.
