@@ -630,6 +630,10 @@ Two computer models learn from price history: a **neural network** and **boosted
 - **Older wording (direction model):** the same model. Will the price rise by a meaningful amount before it falls by the same amount? It answers **BUY**, **SELL** or **HOLD**. It says BUY or SELL only when it is at least 70% sure (you can change that number); otherwise HOLD.
 - **Candle-signal filter:** grades each candle signal the desk finds as **A**, **B**, **C** or **skip**, from how similar signals did before.
 
+### If training fails
+
+The reason appears next to the **Train** buttons and stays in the training log. The usual cause is the price source limiting requests: wait a few minutes and press Train again. The model in use is not touched by a failed training. If a few symbols had no data, training still runs and the log names the ones left out.
+
 ### Display only, or proven
 
 Each model carries a badge:

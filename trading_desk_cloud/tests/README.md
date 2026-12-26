@@ -42,6 +42,7 @@ the server logs (`wrangler.log`, `yahoo.out`) and the process ids. Set it the sa
 - `tests/mock_yahoo.py` on port 8798: a stand-in for the Yahoo chart API. It reads `prices.json`
   (`{SYM: [[minutes_ago, open, high, low, close], ...]}`, oldest first) on every request, so a test moves the market by
   rewriting the file. The same bars are returned for every bar size.
+  An intraday range past Yahoo's limit gets HTTP 422, and `"_errors": {SYM or "*": [status, description]}` makes symbols fail.
 - `wrangler dev` on port 8787 with sign-in bypassed (`DEV_NO_AUTH=1`: every request is the admin), prices from the mock
   feed, and the clock moved to the next trading day 10:30 New York (weekends and the holidays in `src/briefs.ts` are
   skipped). The clock then runs normally, so a server left running for hours drifts past the close: start it again.
@@ -67,6 +68,8 @@ on the same machine is left alone.
 | `learn.test.mjs` | `replay` with the three entry types (never reached is `no_trigger`, fill at the close that confirms, no chasing, stop slippage, gaps, targets, time exits, swing window, causality), `spearman`, `scoreGateFrom`, `backtestSignals` with and without the stop floor, `dailyAtrOfBars`, `walkSignalExit` |
 | `pairs.test.mjs` | a synthetic cointegrated pair passes and its hedge ratio and half-life are recovered, independent walks pass at most 10% of the time, `kalman` and `rollingZ` are causal, `zscoreTest` fills on the next bar, `analyzePair` |
 | `invest_deepscore.test.mjs` | `trendOf`, `decide` (thresholds, two proven inputs for a Buy, risk-off, "get out"), `forwardReturns`, `isHit`, `gateFrom` |
+| `market_errors.test.mjs` | what a failed or empty Yahoo answer becomes: kinds, messages, HTTP status, the single retry, nothing bad cached (fetch is a stand-in) |
+| `ml_training_errors.test.mjs` | `loadHistory` (benchmark missing, three failures in a row, fewer than half loaded, symbols left out), too short a period, `runState` |
 | `strategy.test.mjs` | the failure analyzer (a group with a positive total R is never flagged; a loser needs 20 trades and an upper bound below zero), allow-lists, `ruleBlocks`, `guardRules` (never a rule set that keeps nothing), `validateRows`, `applyScoreGate`, `buildProposal` |
 | `picks_health_promote.test.mjs` | `normalizePick` ("AMDSell long", "UPBDSWING", "HYPE32196-USDSWING", real tickers that end in a word), `routineHealth`, `isLimitError`, `validatePromotion` |
 
@@ -95,6 +98,7 @@ the job must auto-trade anyway, and one test says so.
 | `test_order_engine.py` | a breakout pick is placed and waits (`stop_on_close`), fills only at a five-minute close beyond the trigger, and is not chased; a pullback pick above the market fills at the market; the stop is at least 0.35 x daily ATR from the real starting price; size from risk % and the 20% cap; a trade risking under 0.25% of equity is skipped; a brief cannot place a second order for a symbol (client id); the job works without `AGENT_ID`; stale prices, other days and low scores place nothing |
 | `test_risk_gate.py` | entries per symbol per day, cooldown after a stop, max concurrent, max per day, daily and weekly loss halt (manual orders still allowed), per-source kill switch, crypto off by default, the account kill switch, account limits stricter than the desk's |
 | `test_exits_manual.py` | copy-desk picks (slot `winners` or an insider / congress / fund source) become swing trades (`exit_mode` hold, 10 sessions, 1.5 x ATR stop, 3R target); manual orders fill "entry = the most to pay" and are not gated; an automatic stop fills 0.05% worse than its price (a manual one does not); the scale-out exit sells half at +1R and never leaves the stop under break-even |
+| `test_market_errors.py` | Replay's 5- and 1-minute history stays inside Yahoo's limits (the mock feed refuses longer ranges with HTTP 422); bad symbols, rate limits, refused lookbacks and empty ranges are answered in words; swing training names the symbols it left out, and fails with the reason while keeping the model in use |
 | `test_api.py` | `GET/PUT /api/config` (shape, defaults, clamping, reset), `/api/sources`, `/api/tradelog`, `/api/exits`, `/api/invest`, `/api/strategies`, `/api/pairs?a=..&b=..`, `/api/paper` |
 | `reset.py` | not a test: puts default prices and an empty account back (run before the browser tests) |
 
@@ -107,6 +111,7 @@ per check and exits non-zero when a check failed. `lib.cjs` has the shared helpe
 |---|---|
 | `smoke.cjs` | every screen at 1440, 1000 and 390 px: no script error, console error or failed request, no error box or banner, not empty, not stuck on "Loading…", no sideways overflow, the page itself not scrolled; then "no screen overflows sideways at 390 px" per screen; then the Auto Trader switch must not move the page at 1000, 820 and 390 px. Screens added to the page later are found automatically. The Flow screen needs an outside feed and is reported, not counted; small touch targets are reported, not counted |
 | `screens.cjs` | at 1440 and 390 px: the Invest screen (headline, one card per idea in API order, verdict badges, "Show every reason", no order placed); the desk-limits editor (the "Change" link on the blue-edged line opens the dialog, Cancel saves nothing, Save changes `GET /api/config` and the line on every screen, "Back to defaults"); the Quant Terminal's TERMINAL / PAIRS switch (pressed state, the pairs form, a pair typed into the form, switching back) |
+| `feed_errors.cjs` | Replay names an unknown symbol; a failed swing training shows its reason next to the button, in the banner and after a reload |
 
 `tests/smoke.cjs` is kept as a one-line wrapper so the old command (`node tests/smoke.cjs`) still works.
 

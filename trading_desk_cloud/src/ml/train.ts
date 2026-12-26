@@ -77,8 +77,9 @@ export function trainAll(profile: Profile, samples: Sample[], o: { threshold?: n
   if (S.length < 600) throw new Error(`Only ${S.length} labelled bars: not enough history to train on.`);
   const cut = S[Math.floor(S.length * (1 - (o.valid_share ?? 0.2)))].t;
   const valid = S.filter((s) => s.t >= cut), pre = S.filter((s) => s.end < cut); // embargo: a training label may not look past the cut
-  const cut2 = pre[Math.floor(pre.length * 0.85)].t;
+  const cut2 = pre[Math.floor(pre.length * 0.85)]?.t ?? cut;
   let train = pre.filter((s) => s.end < cut2); const inner = pre.filter((s) => s.t >= cut2);
+  if (train.length < 50 || inner.length < 10 || !valid.length) throw new Error(`The labelled bars cover too short a period to train on one part and judge on a later one (${S.length} in all).`);
   const symbols = new Set(S.map((s) => s.sym)).size;
   if (o.max_train && train.length > o.max_train) train = train.slice(train.length - o.max_train); // keep the most recent rows
   const scaler = fitScaler(train.map((s) => s.x)), Z = (a: Sample[]) => a.map((s) => scale(scaler, s.x)), Y = (a: Sample[]) => a.map((s) => s.y);
@@ -151,8 +152,9 @@ export function gradeOf(m: FilterModel, score: number): "skip" | "C" | "B" | "A"
 export function trainFilter(title: string, interval: string, samples: FilterSample[], patterns: string[], o: { seed?: number; fast?: boolean; max_train?: number } = {}): { model: FilterModel; report: FilterReport } {
   const t0 = Date.now(), S = samples.slice().sort((a, b) => a.t - b.t);
   if (S.length < 500) throw new Error(`Only ${S.length} past signals: not enough to train the filter on.`);
-  const cut = S[Math.floor(S.length * 0.8)].t, valid = S.filter((s) => s.t >= cut), pre = S.filter((s) => s.end < cut), cut2 = pre[Math.floor(pre.length * 0.85)].t;
+  const cut = S[Math.floor(S.length * 0.8)].t, valid = S.filter((s) => s.t >= cut), pre = S.filter((s) => s.end < cut), cut2 = pre[Math.floor(pre.length * 0.85)]?.t ?? cut;
   let train = pre.filter((s) => s.end < cut2); const inner = pre.filter((s) => s.t >= cut2);
+  if (train.length < 50 || inner.length < 10 || !valid.length) throw new Error(`The past signals cover too short a period to train on one part and judge on a later one (${S.length} in all).`);
   if (o.max_train && train.length > o.max_train) train = train.slice(train.length - o.max_train);
   const scaler = fitScaler(train.map((s) => s.x)), Z = (a: FilterSample[]) => a.map((s) => scale(scaler, s.x)), Y = (a: FilterSample[]) => a.map((s) => s.y);
   const Xt = Z(train), Xi = Z(inner), yt = Y(train), yi = Y(inner);

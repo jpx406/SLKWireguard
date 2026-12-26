@@ -9,11 +9,11 @@
 //   filter     grades the desk's own candle signals (A, B, C, skip) by how such signals fared before.
 // A model drives anything only after it proved itself on data it never saw; until then it is display-only.
 import type { Env } from "../env";
-import { candles, isCrypto } from "../market";
+import { MarketError, candles, isCrypto } from "../market";
 import { getSetting, getSettings, setSetting } from "../db";
 import { backtestSignals, dailyAtrOfBars, walkSignalExit } from "../learn";
 import { DEFAULT_EXIT } from "../exits";
-import { FEATURES, FEATURE_HELP, SIGNAL_FEATURES, SWING_FEATURES, featureRows, labelAt, sameFeatures, signalContext, signalVector, swingRows, type Bar, type SignalHit } from "./features";
+import { FEATURES, FEATURE_HELP, SIGNAL_FEATURES, SWING_FEATURES, SWING_WARMUP, featureRows, labelAt, sameFeatures, signalContext, signalVector, swingRows, type Bar, type SignalHit } from "./features";
 import { GRADES, PROFILES, SWING_FIT, buildSamples, decide, expectOf, filterScore, gradeOf, outcomeClass, predict, score, trainAll, trainFilter, type Expect, type FilterModel, type FilterReport, type FilterSample, type ModelJson, type Report, type Sample } from "./train";
 
 export type Task = "direction" | "filter";
@@ -57,10 +57,37 @@ async function bars(symbol: string, interval: string, days: number): Promise<Bar
 /** Drop a bar that is still forming, so features only ever see finished bars. */
 function closedBars(b: Bar[], interval: string): Bar[] { if (!b.length) return b; const step = interval === "1d" ? 86400 : interval === "60m" ? 3600 : 300, now = Date.now() / 1000; return now < b[b.length - 1].time + step ? b.slice(0, -1) : b; }
 
-async function directionSamples(db: D1Database, market: Market, since = 0): Promise<{ samples: Sample[]; n: number }> {
-  const p = PROFILES.swing, syms = await universe(db, market), mk = await bars(bench(market), p.interval, p.days); let out: Sample[] = [], n = 0;
-  for (const s of syms) { try { const b = closedBars(await bars(s, p.interval, p.days), p.interval); if (b.length < 200) continue; n++; out = out.concat(buildSamples(s, b, s === bench(market) ? null : mk, p.label, SWING_FIT.rows).filter((x) => x.t > since)); } catch { /* a symbol without data is skipped */ } }
-  return { samples: out, n };
+export type Skipped = { symbol: string; why: string };
+const list = (sk: Skipped[]) => { const by = new Map<string, string[]>(); for (const s of sk) by.set(s.why, [...(by.get(s.why) || []), s.symbol]);
+  return [...by].map(([why, syms]) => `${syms.slice(0, 5).join(", ")}${syms.length > 5 ? ` and ${syms.length - 5} more` : ""} (${why})`).join("; "); };
+/** Load the training history one symbol at a time and hand each to `use`. A symbol without data is left out and named.
+ *  It stops with a clear error when the benchmark is missing, when the data source is down or limiting requests
+ *  (three symbols in a row), or when fewer than half the symbols loaded: a model fitted on what is left would
+ *  silently replace a better one. */
+export async function loadHistory(symbols: string[], benchmark: string, minBars: number, get: (symbol: string) => Promise<Bar[]>, use: (symbol: string, b: Bar[], market: Bar[] | null) => void): Promise<Skipped[]> {
+  let mk: Bar[]; try { mk = await get(benchmark); } catch (e) { throw new Error(`The price history of ${benchmark}, which every symbol is compared with, could not be loaded. ${(e as Error).message}`); }
+  if (mk.length < minBars) throw new Error(`${benchmark}, which every symbol is compared with, has only ${mk.length} bars of history; at least ${minBars} are needed.`);
+  const skipped: Skipped[] = []; let used = 0, failing = 0;
+  for (const s of symbols) {
+    let b: Bar[];
+    try { b = s === benchmark ? mk : await get(s); failing = 0; }
+    catch (e) {
+      const kind = e instanceof MarketError ? e.kind : "down";
+      if (kind === "rate" || kind === "down") { if (++failing >= 3) throw new Error(`Price history stopped loading after ${used} of ${symbols.length} symbols. ${(e as Error).message}`); }
+      else failing = 0;
+      skipped.push({ symbol: s, why: kind === "symbol" ? "unknown symbol" : kind === "rate" ? "rate limited" : kind === "range" ? "lookback refused" : "no answer" }); continue;
+    }
+    if (b.length < minBars) { skipped.push({ symbol: s, why: b.length ? "history too short" : "no bars" }); continue; }
+    use(s, b, s === benchmark ? null : mk); used++;
+  }
+  if (used * 2 < symbols.length) throw new Error(`Only ${used} of ${symbols.length} symbols had enough price history to train on. Left out: ${list(skipped)}.`.slice(0, 300));
+  return skipped;
+}
+async function directionSamples(db: D1Database, market: Market): Promise<{ samples: Sample[]; skipped: Skipped[] }> {
+  const p = PROFILES.swing; const parts: Sample[][] = [];
+  const skipped = await loadHistory(await universe(db, market), bench(market), SWING_WARMUP + PROFILES.swing.label.horizon + 1, async (s) => closedBars(await bars(s, p.interval, p.days), p.interval),
+    (s, b, mk) => { parts.push(buildSamples(s, b, mk, p.label, SWING_FIT.rows)); });
+  return { samples: parts.flat(), skipped };
 }
 /** The filter's training rows for one chart (pure): every past candle signal with its features as known at the
  *  signal bar, and its label = the realized R at the FIXED horizon `hold` (see train.ts). A signal whose window was
@@ -74,15 +101,11 @@ export function signalSamples(sym: string, b: Bar[], market: Bar[] | null, patte
   }
   return out;
 }
-async function filterSamples(db: D1Database, market: Market, patterns: string[], since = 0): Promise<FilterSample[]> {
-  const f = FILTER_IV[market], syms = await universe(db, market), mk = await bars(bench(market), f.interval, f.days); let out: FilterSample[] = [];
-  for (const s of syms) {
-    try {
-      const b = closedBars(await bars(s, f.interval, f.days), f.interval); if (b.length < 300) continue;
-      out = out.concat(signalSamples(s, b, s === bench(market) ? null : mk, patterns, f.hold, since));
-    } catch { /* skipped */ }
-  }
-  return out;
+async function filterSamples(db: D1Database, market: Market, patterns: string[]): Promise<{ samples: FilterSample[]; skipped: Skipped[] }> {
+  const f = FILTER_IV[market]; const parts: FilterSample[][] = [];
+  const skipped = await loadHistory(await universe(db, market), bench(market), 300, async (s) => closedBars(await bars(s, f.interval, f.days), f.interval),
+    (s, b, mk) => { parts.push(signalSamples(s, b, mk, patterns, f.hold)); });
+  return { samples: parts.flat(), skipped };
 }
 
 type ModelRow = { id: string; task: Task; market: Market; created_at: number; active: number; report: string; model: string; live: string | null };
@@ -95,20 +118,24 @@ async function activeRow(db: D1Database, task: Task, market: Market): Promise<Mo
 }
 
 /** Train one task for one market, score the model it replaces on the bars that came after it, and make the new one active. */
-export async function trainTask(env: Env, task: Task, market: Market, o: { fast?: boolean } = {}): Promise<{ id?: string; error?: string }> {
+export async function trainTask(env: Env, task: Task, market: Market, o: { fast?: boolean } = {}): Promise<{ id?: string; note?: string; error?: string }> {
   const db = env.DB; await ensure(db); const t0 = Date.now(), s = await mlSettings(db);
+  // The run is logged before it starts (ok = NULL): when the server is stopped mid-training nothing below gets to run,
+  // and this row is then the only trace of it (see runState).
+  const run = (await db.prepare("INSERT INTO ml_runs (at, task, market, ok, note, ms) VALUES (?, ?, ?, NULL, '', 0)").bind(Math.floor(t0 / 1000), task, market).run()).meta.last_row_id;
+  let old: ModelRow | null = null;
   try {
-    const old = await db.prepare("SELECT * FROM ml_models WHERE task = ? AND market = ? AND active = 1 ORDER BY created_at DESC LIMIT 1").bind(task, market).first<ModelRow>();
-    let report: Report | FilterReport, model: ModelJson | FilterModel, live: unknown = null, tFit = Date.now();
+    const prev = old = await db.prepare("SELECT * FROM ml_models WHERE task = ? AND market = ? AND active = 1 ORDER BY created_at DESC LIMIT 1").bind(task, market).first<ModelRow>();
+    let report: Report | FilterReport, model: ModelJson | FilterModel, live: unknown = null, tFit = Date.now(), skipped: Skipped[];
     if (task === "direction") {
-      const { samples } = await directionSamples(db, market);
-      if (old) { const om = JSON.parse(old.model) as ModelJson, after = samples.filter((x) => x.t > old.created_at); if (sameFeatures(om.features, SWING_FEATURES) && after.length >= 30) live = { since: old.created_at, ...score(after.map((x) => predict(om, x.x)), after, s.threshold).gated, n: after.length }; }
+      const got = await directionSamples(db, market), samples = got.samples; skipped = got.skipped;
+      if (prev) { const om = JSON.parse(prev.model) as ModelJson, after = samples.filter((x) => x.t > prev.created_at); if (sameFeatures(om.features, SWING_FEATURES) && after.length >= 30) live = { since: prev.created_at, ...score(after.map((x) => predict(om, x.x)), after, s.threshold).gated, n: after.length }; }
       tFit = Date.now();
       const r = trainAll(PROFILES.swing, samples, { threshold: s.threshold, fast: o.fast, max_train: 16000, features: SWING_FIT.features, hidden: SWING_FIT.hidden, depth: SWING_FIT.depth }); report = r.report; model = r.model;
     } else {
-      const pats = Patterns(), samples = await filterSamples(db, market, pats);
+      const pats = Patterns(), got = await filterSamples(db, market, pats), samples = got.samples; skipped = got.skipped;
       // An old model built on a different feature list cannot read today's rows: it is not re-scored, only replaced.
-      if (old) { const om = JSON.parse(old.model) as FilterModel, after = sameFeatures(om.features, SIGNAL_FEATURES) ? samples.filter((x) => x.t > old.created_at) : []; if (after.length >= 30) { const g = after.map((x) => gradeOf(om, filterScore(om, signalVector0(x.x, om, pats)))); const avg = (a: FilterSample[]) => (a.length ? Math.round((a.reduce((q, v) => q + v.r, 0) / a.length) * 1e3) / 1e3 : null); live = { since: old.created_at, n: after.length, skip: { n: g.filter((x) => x === "skip").length, avg_r: avg(after.filter((_, i) => g[i] === "skip")) }, keep: { n: g.filter((x) => x !== "skip").length, avg_r: avg(after.filter((_, i) => g[i] !== "skip")) } }; } }
+      if (prev) { const om = JSON.parse(prev.model) as FilterModel, after = sameFeatures(om.features, SIGNAL_FEATURES) ? samples.filter((x) => x.t > prev.created_at) : []; if (after.length >= 30) { const g = after.map((x) => gradeOf(om, filterScore(om, signalVector0(x.x, om, pats)))); const avg = (a: FilterSample[]) => (a.length ? Math.round((a.reduce((q, v) => q + v.r, 0) / a.length) * 1e3) / 1e3 : null); live = { since: prev.created_at, n: after.length, skip: { n: g.filter((x) => x === "skip").length, avg_r: avg(after.filter((_, i) => g[i] === "skip")) }, keep: { n: g.filter((x) => x !== "skip").length, avg_r: avg(after.filter((_, i) => g[i] !== "skip")) } }; } }
       tFit = Date.now();
       const f = FILTER_IV[market], r = trainFilter(`Candle-signal filter (${market}, ${f.interval === "60m" ? "1-hour" : "5-minute"} bars)`, f.interval, samples, pats, { fast: o.fast, max_train: 16000 }); report = r.report; model = r.model;
     }
@@ -118,21 +145,27 @@ export async function trainTask(env: Env, task: Task, market: Market, o: { fast?
     await db.prepare("SELECT 1").first();
     report.train_ms = Date.now() - tFit;
     const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16), now = Math.floor(Date.now() / 1000);
+    const note = `${task === "direction" ? (report as Report).edge_reason : (report as FilterReport).reason}${skipped.length ? ` Left out of the training: ${list(skipped)}.` : ""}`;
     await db.batch([
       ...(old && live ? [db.prepare("UPDATE ml_models SET live = ? WHERE id = ?").bind(JSON.stringify(live), old.id)] : []),
       db.prepare("UPDATE ml_models SET active = 0 WHERE task = ? AND market = ?").bind(task, market),
       db.prepare("INSERT INTO ml_models (id, task, market, created_at, active, report, model) VALUES (?, ?, ?, ?, 1, ?, ?)").bind(id, task, market, now, JSON.stringify(report), JSON.stringify(model)),
       // Keep the last four per task and market; the model column of older ones is the bulk.
       db.prepare("DELETE FROM ml_models WHERE task = ? AND market = ? AND id NOT IN (SELECT id FROM ml_models WHERE task = ? AND market = ? ORDER BY created_at DESC LIMIT 4)").bind(task, market, task, market),
-      db.prepare("INSERT INTO ml_runs (at, task, market, ok, note, ms) VALUES (?, ?, ?, 1, ?, ?)").bind(now, task, market, task === "direction" ? (report as Report).edge_reason : (report as FilterReport).reason, Date.now() - t0),
+      db.prepare("UPDATE ml_runs SET at = ?, ok = 1, note = ?, ms = ? WHERE id = ?").bind(now, note, Date.now() - t0, run),
     ]);
-    cache.clear(); return { id };
+    cache.clear(); return { id, note };
   } catch (e) {
-    const note = String((e as Error).message || e).slice(0, 300);
-    await db.prepare("INSERT INTO ml_runs (at, task, market, ok, note, ms) VALUES (?, ?, ?, 0, ?, ?)").bind(Math.floor(Date.now() / 1000), task, market, note, Date.now() - t0).run();
+    const note = `${String((e as Error).message || e).slice(0, 300)}${old ? " The model in use was not changed." : ""}`;
+    console.error("ml train", task, market, note);
+    try { await db.prepare("UPDATE ml_runs SET at = ?, ok = 0, note = ?, ms = ? WHERE id = ?").bind(Math.floor(Date.now() / 1000), note, Date.now() - t0, run).run(); } catch (e2) { console.error("ml run log", e2); }
     return { error: note };
   }
 }
+export type Run = { at: number; task: string; market: string; ok: number | null; note: string; ms: number };
+/** A run still open after ten minutes was cut off by the server (pure). */
+export const runState = (r: Run, now: number): Run => (r.ok !== null ? r : now - r.at < 600 ? { ...r, note: "Training is running." }
+  : { ...r, ok: 0, note: "Training did not finish: the server stopped it part-way, most likely at its processing-time limit. No model was replaced." });
 /** An old model's pattern list may differ from today's: re-index the pattern feature by name. */
 function signalVector0(x: number[], m: FilterModel, pats: string[]) { const v = x.slice(), pi = FEATURES.length + 1, name = pats[v[pi]]; v[pi] = name ? m.patterns.indexOf(name) : -1; return v; }
 
@@ -248,12 +281,12 @@ export async function mlView(db: D1Database, user: string) {
   const s = await getSettings(db), wl = await getSetting<string[]>(db, `watchlist:${user}`, s.watchlist);
   const stocks = wl.filter((x) => !isCrypto(x)), cwl = await getSetting<string[]>(db, `crypto_watchlist:${user}`, s.crypto_watchlist);
   let signals: Live[] = []; try { signals = [...(await directionNow(db, "stocks", stocks)), ...(await directionNow(db, "crypto", cwl))]; } catch { signals = []; }
-  const { results: runs } = await db.prepare("SELECT at, task, market, ok, note, ms FROM ml_runs ORDER BY id DESC LIMIT 8").all();
+  const { results: runs } = await db.prepare("SELECT at, task, market, ok, note, ms FROM ml_runs ORDER BY id DESC LIMIT 8").all<Run>();
   // A filter stored before its report listed its features, or with another list, must be retrained before it grades anything.
   const stale = (task: Task, rep: { features?: string[] }) => !sameFeatures(rep.features, task === "filter" ? SIGNAL_FEATURES : SWING_FEATURES);
   let live_grades: Record<string, Record<string, LiveGrade>> = {}; try { live_grades = { stocks: await liveGrades(db, "stocks"), crypto: await liveGrades(db, "crypto") }; } catch { live_grades = {}; }
   return { settings: await mlSettings(db), models: results.map((r) => { const report = JSON.parse(r.report); return { id: r.id, task: r.task, market: r.market, created_at: r.created_at, active: !!r.active, report, live: r.live ? JSON.parse(r.live) : null, needs_retrain: stale(r.task, report) }; }),
-    signals, runs, feature_help: FEATURE_HELP, live_grades, swing_check: await swingCheckView(db), live_rule: { min_n: LIVE_MIN_N, window_days: LIVE_WINDOW_DAYS } };
+    signals, runs: runs.map((r) => runState(r, Math.floor(Date.now() / 1000))), feature_help: FEATURE_HELP, live_grades, swing_check: await swingCheckView(db), live_rule: { min_n: LIVE_MIN_N, window_days: LIVE_WINDOW_DAYS } };
 }
 
 /** Weekly retrain, one task per cron minute so no single run does all the work: Sunday from 06:00 UTC. */
