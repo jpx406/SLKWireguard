@@ -3,7 +3,7 @@
 The Deep Analysis gate needs the Claude agent, which the local test server does not have, so it is switched off here;
 its decision rule is unit-tested (tests/unit/deepmap.test.mjs).
 """
-import json, unittest
+import json, math, random, unittest
 from lib import *
 
 
@@ -72,6 +72,46 @@ class SwingMode(DeskTest):
         run_brief([pick("RG3", 100.5, 92.0, 140, setup="Pullback to the rising 20-day average", horizon="swing")], slot="swing")
         self.assertEqual(len(orders("RG3")), 1, "with the setting off the range changes nothing: " + self.reasons())
         sql("DELETE FROM kronos_runs")
+
+    def test_the_swing_model_reads_picks_that_are_not_traded(self):
+        """A pick dropped by the strategy rules or the losing-streak guard is still read: the reads are the model's record."""
+        def walk(seed, n=520):
+            rng, px, out = random.Random(seed), 100.0, []
+            for k in range(n, 0, -1):
+                o, px = px, px * math.exp(rng.gauss(0, 0.012))
+                out.append([k * 1440, round(o, 4), round(max(o, px) * 1.004, 4), round(min(o, px) * 0.996, 4), round(px, 4)])
+            return out + flat(round(px, 4))
+        set_prices({s: walk(i) for i, s in enumerate(("SPY", "AAPL", "MSFT", "NVDA", "AMZN", "META", "ML1", "ML2", "ML3"))})
+        s, r = api("POST", "/ml/train", {"task": "direction", "market": "stocks", "fast": True}, timeout=180)
+        self.assertEqual(s, 200, r)
+        get("/ml")  # creates ml_swing_log
+        sql("DELETE FROM ml_swing_log")
+        read = lambda sym: one("SELECT side, veto FROM ml_swing_log WHERE symbol = ?", (sym,))
+        buy = lambda sym: pick(sym, 1000, 1, 5000, setup="Pullback to the rising 20-day average", horizon="swing")
+        try:
+            # 1. the active strategy rules drop the pick
+            get("/strategy")  # creates the table
+            sql("INSERT INTO strategy_versions (id, version, status, rules, source) VALUES ('t-rules', 1, 'active', ?, 'test')", (json.dumps({"avoid_setups": ["pullback"]}),))
+            run_brief([buy("ML1")], slot="swing")
+            self.assertEqual(orders("ML1"), [], "the rules block this setup")
+            self.assertEqual(read("ML1"), {"side": "long", "veto": 0})
+            sql("DELETE FROM strategy_versions")
+            # 2. the guard pauses swing entries: 30 losing plans
+            for i in range(30):
+                sql("INSERT INTO pick_outcomes (id, brief_id, day, slot, symbol, side, horizon, entry, stop, status, r_result, created_at, next_check, updated_at) VALUES (?, 't', ?, 'swing', 'ZZ', 'long', 'swing', 100, 90, 'loss', -1, ?, 0, 0)", (f"loss{i:02d}", ny_date(), now() - 86400 * 5))
+            run_brief([buy("ML2")], slot="swing")
+            self.assertEqual(orders("ML2"), [], "swing entries are paused")
+            self.assertTrue(any(r["action"] == "edge-guard" for r in risk_log("*")), self.reasons())
+            self.assertEqual(read("ML2"), {"side": "long", "veto": 0})
+            sql("DELETE FROM pick_outcomes")
+            # 3. long-only drops a short, which is read as a short; a day plan is not read
+            run_brief([{**buy("ML3"), "bias": "short"}, pick("ML1", 1000, 1, 5000, horizon="day")], slot="swing")
+            self.assertEqual(orders("ML3"), [])
+            self.assertEqual(read("ML3")["side"], "short")
+            self.assertEqual(one("SELECT COUNT(*) AS n FROM ml_swing_log")["n"], 3)
+        finally:
+            for t in ("ml_swing_log", "ml_models", "strategy_versions", "pick_outcomes"):
+                sql(f"DELETE FROM {t}")
 
     def test_a_manual_order_is_held_by_default(self):
         market("SW3", 100)
