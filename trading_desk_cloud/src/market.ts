@@ -11,28 +11,63 @@ export const SYMBOL_RE = /^[A-Za-z0-9.\-^=]{1,15}$/;
 type ChartResult = {
   meta: { regularMarketPrice?: number; chartPreviousClose?: number; previousClose?: number; regularMarketVolume?: number };
   timestamp?: number[];
-  indicators: { quote: { open: (number | null)[]; high: (number | null)[]; low: (number | null)[]; close: (number | null)[]; volume: (number | null)[] }[] };
+  indicators?: { quote?: { open: (number | null)[]; high: (number | null)[]; low: (number | null)[]; close: (number | null)[]; volume: (number | null)[] }[] };
 };
 
 // Local tests point this at a mock server (MARKET_DATA_BASE in .dev.vars); production always uses Yahoo.
 let base = "https://query1.finance.yahoo.com";
 export function setMarketBase(url?: string) { if (url) base = url.replace(/\/$/, ""); }
 
-async function yahooChart(symbol: string, interval: string, range: string, prepost: boolean, ttl: number): Promise<ChartResult> {
-  const url = `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}&includePrePost=${prepost}`;
-  const cache = caches.default;
-  const key = new Request(url);
-  let res = base.startsWith("https://query1.") ? await cache.match(key) : undefined;
-  if (!res) {
-    res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (TradingDesk)", Accept: "application/json" } });
-    if (!res.ok) throw new Error(`Yahoo ${res.status}`);
-    res = new Response(res.body, res);
-    res.headers.set("Cache-Control", `public, max-age=${ttl}`);
-    await cache.put(key, res.clone());
+/** Why a price request failed, in words a person can act on. `kind` lets callers react:
+ *  symbol = Yahoo does not know it, rate = too many requests, range = lookback refused, down = no usable answer. */
+export type MarketErrorKind = "symbol" | "rate" | "range" | "down";
+export class MarketError extends Error {
+  constructor(public kind: MarketErrorKind, msg: string) { super(msg); this.name = "MarketError"; }
+}
+/** HTTP status for an API answer about a failed price request. */
+export const marketStatus = (e: unknown) => (e instanceof MarketError ? { symbol: 404, rate: 503, range: 502, down: 502 }[e.kind] : 502);
+/** Yahoo's HTTP status and its own description, turned into a MarketError. */
+export function yahooError(symbol: string, status: number, description = ""): MarketError {
+  const said = description.trim().slice(0, 80), tail = said ? `: ${said}` : ".";
+  if (status === 429) return new MarketError("rate", "Yahoo is limiting requests right now (HTTP 429). Wait a minute and try again.");
+  if (status === 404 || /not found|no data found|delisted/i.test(said)) return new MarketError("symbol", `Yahoo has no data for ${symbol}. Check the symbol: it may be misspelled or delisted.`);
+  if (status === 400 || status === 422) return new MarketError("range", `Yahoo refused this lookback for ${symbol} (HTTP ${status})${tail}`);
+  return new MarketError("down", status === 200 ? `Yahoo sent no usable data for ${symbol}${tail}` : `Yahoo is not available (HTTP ${status})${tail}`);
+}
+
+const YAHOO_TIMEOUT_MS = 10_000, RETRY_MS = 800, RETRY_MAX_MS = 3000;
+let noRetryUntil = 0; // after a retry was rate limited too, further retries would only add to the load
+type ChartBody = { chart?: { result?: ChartResult[] | null; error?: { description?: string } | null } };
+
+async function yahooOnce(url: string, symbol: string): Promise<{ text: string; result: ChartResult } | { error: MarketError; wait: number }> {
+  let status = 0, text = "", after = 0;
+  try {
+    const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (TradingDesk)", Accept: "application/json" }, signal: AbortSignal.timeout(YAHOO_TIMEOUT_MS) });
+    status = res.status; after = Number(res.headers.get("Retry-After")) * 1000 || 0; text = await res.text();
+  } catch (e) {
+    return { error: new MarketError("down", (e as Error).name === "TimeoutError" ? `Yahoo did not answer within ${YAHOO_TIMEOUT_MS / 1000} seconds.` : "Yahoo could not be reached."), wait: 0 };
   }
-  const body = (await res.json()) as { chart: { result: ChartResult[] | null; error: { description?: string } | null } };
-  if (!body.chart.result?.length) throw new Error(body.chart.error?.description || "No data");
-  return body.chart.result[0];
+  let body: ChartBody | null = null; try { body = JSON.parse(text) as ChartBody; } catch { /* an HTML error page */ }
+  const result = body?.chart?.result?.[0];
+  if (status >= 200 && status < 300 && result) return { text, result };
+  return { error: yahooError(symbol, status >= 200 && status < 300 ? 200 : status, body?.chart?.error?.description), wait: after };
+}
+
+/** One chart from Yahoo. Only good answers are cached. With `retry`, a rate limit or an outage gets one more try. */
+async function yahooChart(symbol: string, interval: string, range: string, prepost: boolean, ttl: number, retry = false): Promise<ChartResult> {
+  const url = `${base}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}&includePrePost=${prepost}`;
+  const cache = caches.default, key = new Request(url);
+  const hit = base.startsWith("https://query1.") ? await cache.match(key) : undefined;
+  if (hit) return ((await hit.json()) as { chart: { result: ChartResult[] } }).chart.result[0];
+  let r = await yahooOnce(url, symbol);
+  if ("error" in r && retry && (r.error.kind === "rate" || r.error.kind === "down") && r.wait <= RETRY_MAX_MS && Date.now() >= noRetryUntil) {
+    const wait = r.wait; await new Promise((ok) => setTimeout(ok, Math.max(RETRY_MS, wait)));
+    r = await yahooOnce(url, symbol);
+    if ("error" in r && r.error.kind === "rate") noRetryUntil = Date.now() + 30_000;
+  }
+  if ("error" in r) throw r.error;
+  await cache.put(key, new Response(r.text, { headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}` } }));
+  return r.result;
 }
 
 // --------------------------------------------------------------------------------------- data source
@@ -181,13 +216,14 @@ export async function candles(symbol: string, iv: string, days?: number) {
 
 async function yahooCandles(symbol: string, iv: string, days?: number) {
   const cfg = INTERVALS[iv];
-  const r = await yahooChart(symbol, cfg.yf, days === undefined ? cfg.range : yahooRange(days, iv), cfg.prepost, iv === "1d" ? 300 : 15);
-  const q = r.indicators.quote[0], ts = r.timestamp ?? [];
-  const out = [];
+  const r = await yahooChart(symbol, cfg.yf, days === undefined ? cfg.range : yahooRange(days, iv), cfg.prepost, iv === "1d" ? 300 : 15, true);
+  const q = r.indicators?.quote?.[0], ts = r.timestamp ?? [];
+  const out: { time: number; open: number; high: number; low: number; close: number; volume: number }[] = [];
+  if (!q?.close) return out; // a real symbol with no trades in the range: Yahoo sends no bars and no error
   for (let i = 0; i < ts.length; i++) {
     const [o, h, l, c] = [q.open[i], q.high[i], q.low[i], q.close[i]];
     if (o == null || h == null || l == null || c == null) continue;
-    out.push({ time: ts[i], open: o, high: h, low: l, close: c, volume: q.volume[i] ?? 0 });
+    out.push({ time: ts[i], open: o, high: h, low: l, close: c, volume: q.volume?.[i] ?? 0 });
   }
   return out;
 }

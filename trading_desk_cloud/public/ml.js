@@ -3,10 +3,11 @@
    Two jobs: a BUY / SELL / HOLD swing model (daily bars, 2 ATR either way within 20 sessions) that also checks every
    swing pick of a scan, and a filter that grades the desk's own candle signals. */
 
-state.ml = { data: null, market: "stocks", busy: false };
+state.ml = { data: null, market: "stocks", busy: false, result: null };
 const mlPct = (v) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 const mlR = (v) => (v == null ? "—" : `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}R`);
 const mlDay = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+const ML_TASK = { direction: "Swing model", filter: "Signal filter" };
 const ML_NAME = { mlp: "Neural network", gbdt: "Boosted trees", ensemble: "Both averaged" };
 
 async function loadMl() {
@@ -111,7 +112,7 @@ function renderMl() {
   // Today's reads
   const sig = d.signals.filter((s) => (mk === "crypto") === /-USD/.test(s.symbol)), sec = el("section", "fl-card"); sec.append(el("h4", null, `Today's swing reads (${mk})`));
   if (!act("direction")) sec.append(el("div", "dim small", admin ? "No model yet. Press Train below." : "No model yet. Ask the admin to train one."));
-  else if (!sig.length) sec.append(el("div", "dim small", "No symbols in this watchlist."));
+  else if (!sig.length) sec.append(el("div", "dim small", "No reads: this watchlist is empty, or the price history of its symbols could not be loaded."));
   else {
     const rows = sig.map((s) => { const tr = el("tr"); const dec = td(s.decision, `sym ${s.decision === "BUY" ? "up" : s.decision === "SELL" ? "down" : "dim"}`);
       const bar = el("td"); const b = el("div", "ml-prob"); b.setAttribute("role", "img"); b.setAttribute("aria-label", `down ${mlPct(s.probs[0])}, neither ${mlPct(s.probs[1])}, up ${mlPct(s.probs[2])}`); ["down", "dim", "up"].forEach((c, k) => { const i = el("i", c); i.style.width = `${s.probs[k] * 100}%`; b.append(i); }); bar.append(b);
@@ -130,15 +131,19 @@ function renderMl() {
   if (admin) {
     const row = el("div", "fl-filters");
     for (const [task, label] of [["direction", "Train swing model"], ["filter", "Train signal filter"]]) { const b = el("button", "ghost small", state.ml.busy === task ? "Training… (up to a minute)" : `${label} (${mk})`); b.disabled = !!state.ml.busy;
-      b.onclick = async () => { state.ml.busy = task; renderMl(); try { await api("/api/ml/train", { method: "POST", body: JSON.stringify({ task, market: mk }) }); } catch (e) { showBanner(e.message); } state.ml.busy = false; loadMl(); }; row.append(b); }
+      b.onclick = async () => { state.ml.busy = task; renderMl(); state.ml.result = null; try { const r = await api("/api/ml/train", { method: "POST", body: JSON.stringify({ task, market: mk }) }); state.ml.result = { ok: true, market: mk, text: `${ML_TASK[task]} trained (${mk}). ${r.note || ""}` }; } catch (e) { state.ml.result = { ok: false, market: mk, text: `${ML_TASK[task]} was not trained (${mk}). ${e.message}` }; showBanner(state.ml.result.text); } state.ml.busy = false; loadMl(); }; row.append(b); }
     ctl.append(row);
+    // The outcome stays next to the buttons: of the run just started, or of the latest logged run when it failed (such as the Sunday retrain).
+    const res = state.ml.result;
+    if (res && res.market === mk) { const box = el("div", `msg small ${res.ok ? "" : "err"}`, res.text); box.id = "mlResult"; box.setAttribute("role", "status"); ctl.append(box); }
+    else for (const task of ["direction", "filter"]) { const last = d.runs.find((r) => r.task === task && r.market === mk); if (last && last.ok === 0) ctl.append(el("div", "msg err small", `The last training of the ${ML_TASK[task].toLowerCase()} failed (${new Date(last.at * 1000).toLocaleString()}). ${last.note}`)); }
     const s = d.settings, form = el("div", "ml-settings");
     const chk = (key, text, title) => { const l = el("label", "check small"), c = el("input"); c.type = "checkbox"; c.checked = !!s[key]; c.onchange = () => mlSave({ [key]: c.checked }); l.append(c, ` ${text}`); l.title = title; return l; };
     const th = el("label", "small"); const ti = el("input", "mono"); ti.type = "number"; ti.min = "0.5"; ti.max = "0.95"; ti.step = "0.05"; ti.value = s.threshold; ti.onchange = () => mlSave({ threshold: +ti.value }); th.append("Confidence needed for BUY / SELL ", ti);
     form.append(th, chk("filter", "Autopilot skips candle signals graded \"skip\"", "Only takes effect while the filter is marked useful."), chk("verdict", "Proven direction reads adjust the Auto Trader verdict", "Only takes effect while the direction model has a proven edge."), chk("retrain", "Retrain every Sunday", "Markets change: the models are rebuilt weekly on the newest history, and the old model is scored on what happened since."));
     ctl.append(form);
   } else ctl.append(el("div", "dim small", "The admin trains the models and decides how they are used."));
-  if (d.runs.length) { const lg = el("details"); lg.append(el("summary", "small", "Training log")); for (const r of d.runs) lg.append(el("div", `small ${r.ok ? "dim" : "down"}`, `${new Date(r.at * 1000).toLocaleString()} · ${r.task} ${r.market} · ${(r.ms / 1000).toFixed(1)}s · ${r.note}`)); ctl.append(lg); }
+  if (d.runs.length) { const lg = el("details"); lg.append(el("summary", "small", "Training log")); for (const r of d.runs) lg.append(el("div", `small ${r.ok === 0 ? "down" : "dim"}`, `${new Date(r.at * 1000).toLocaleString()} · ${r.task} ${r.market} · ${(r.ms / 1000).toFixed(1)}s · ${r.note}`)); ctl.append(lg); }
   host.append(ctl);
   host.append(el("p", "dim tiny", "Past results do not guarantee future ones. A model that looked good on one period can fail on the next: that is why it is retrained weekly and re-scored on what came after. Research, not advice."));
 }

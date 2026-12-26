@@ -2,7 +2,7 @@
 // Moved verbatim out of the single router that used to hold every route (src/index.ts); the order of the checks is unchanged.
 import type { Env } from "../env";
 import { setSetting, getSetting } from "../db";
-import { marketInfo } from "../market";
+import { marketInfo, marketStatus } from "../market";
 import { calibrateExits, exitsView, sanitizeExit } from "../exits";
 import { streamRoute } from "../stream";
 import { saveDeskConfig } from "../deskcfg";
@@ -51,15 +51,15 @@ export async function deskRoutes(c: Ctx): Promise<Response | null> {
   // Replay: one past day bar by bar, for practice. Reads market data only; never touches the paper account.
   if (path === "/replay/days" && m === "GET") {
     const a = replayArgs(url.searchParams.get("symbol"), url.searchParams.get("interval")); if ("error" in a) return bad(a.error);
-    try { return json(await replayDays(a.symbol, a.interval)); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+    try { return json(await replayDays(a.symbol, a.interval)); } catch (e) { return bad(`Data error: ${(e as Error).message}`, marketStatus(e)); }
   }
   if (path === "/replay/day" && m === "GET") {
     const a = replayArgs(url.searchParams.get("symbol"), url.searchParams.get("interval"), url.searchParams.get("day"), true); if ("error" in a) return bad(a.error);
-    try { const r = await replayDay(a.symbol, a.interval, a.day!); return "error" in r ? bad(r.error!, 404) : json(r); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+    try { const r = await replayDay(a.symbol, a.interval, a.day!); return "error" in r ? bad(r.error!, 404) : json(r); } catch (e) { return bad(`Data error: ${(e as Error).message}`, marketStatus(e)); }
   }
   if (path === "/replay/auto" && m === "POST") {
     const b = await body<{ symbol?: unknown; interval?: unknown; day?: unknown }>(req), a = replayArgs(b.symbol, b.interval, b.day, true); if ("error" in a) return bad(a.error);
-    try { const r = await deskAuto(env.DB, a.symbol, a.interval, a.day!); return "error" in r ? bad(r.error!, 404) : json(r); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+    try { const r = await deskAuto(env.DB, a.symbol, a.interval, a.day!); return "error" in r ? bad(r.error!, 404) : json(r); } catch (e) { return bad(`Data error: ${(e as Error).message}`, marketStatus(e)); }
   }
   if (path === "/replay/sessions" && m === "GET") return json(await listSessions(env.DB, who.user));
   if (path === "/replay/session" && m === "POST") { const r = await saveSession(env.DB, who.user, await body<unknown>(req)); return "error" in r ? bad(r.error) : json(r); }

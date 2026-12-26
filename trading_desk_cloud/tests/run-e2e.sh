@@ -18,6 +18,8 @@ if [ $BROWSER = 1 ]; then
   python3 tests/e2e/reset.py && run "browser: Invest, desk limits, Quant pairs (tests/browser/screens.cjs)" node tests/browser/screens.cjs "$TD_TEST_DIR/shots"
   python3 tests/e2e/reset.py && run "browser: swing mode menu and switch (tests/browser/swing.cjs)" node tests/browser/swing.cjs "$TD_TEST_DIR/shots"
   python3 tests/e2e/reset.py && run "browser: every screen at three sizes (tests/browser/smoke.cjs)" node tests/browser/smoke.cjs "$TD_TEST_DIR/shots"
+  # Last: it leaves a failed training behind, which the ML Signals screen rightly keeps showing.
+  python3 tests/e2e/reset.py && run "browser: Replay and training failures (tests/browser/feed_errors.cjs)" node tests/browser/feed_errors.cjs "$TD_TEST_DIR/shots"
 fi
 echo; echo -e "=== summary$summary"
 exit $fail

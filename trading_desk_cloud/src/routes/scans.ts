@@ -3,7 +3,7 @@
 import type { Env } from "../env";
 import { addCash, resetAccount, summary } from "../paper";
 import { getSettings, setSetting, getSetting, normalizeTrade, tradeStats, type Trade } from "../db";
-import { candles, quotes, INTERVALS, SYMBOL_RE, marketInfo } from "../market";
+import { candles, quotes, INTERVALS, SYMBOL_RE, marketInfo, marketStatus } from "../market";
 import { ENGINES, capBlocks, isEngine, recordSpend, usageReport } from "../cost";
 import { deepAfterBriefs, finalizeDeep, latestRatings, listDeep, startDeep } from "../deep";
 import { listAuto, planFor, setAuto } from "../autochart";
@@ -315,7 +315,7 @@ export async function scanRoutes(c: Ctx): Promise<Response | null> {
     const daysQ = url.searchParams.get("days");
     const days = daysQ === null ? undefined : Number(daysQ);
     if (days !== undefined && !(days >= 1 && days <= 3650)) return bad("days must be 1-3650");
-    try { return json(await candles(sym, iv, days)); } catch (e) { return bad(`Data error: ${(e as Error).message}`, 502); }
+    try { return json(await candles(sym, iv, days)); } catch (e) { return bad(`Data error: ${(e as Error).message}`, marketStatus(e)); }
   }
   if (path === "/quotes" && m === "GET") {
     const syms = (url.searchParams.get("symbols") || "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean).slice(0, 40);
