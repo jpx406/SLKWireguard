@@ -602,6 +602,14 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
     let picks: Pick[] = [], regime: string | null = null;
     try { const d = JSON.parse(b.data || "{}"); picks = (d?.picks ?? []) as Pick[]; regime = typeof d?.market?.regime === "string" ? d.market.regime.toLowerCase() : null; } catch { continue; }
     picks = picks.map((p) => (isCopyPick(b.slot, p) ? { ...p, horizon: "swing" } : p));
+    // The swing model reads every stock swing pick of this scan BEFORE anything may drop it (strategy rules, the losing-streak
+    // guard, long-only): the reads are the record the model is judged on, so a pick that is not traded must be read too.
+    let reads = new Map<string, SwingRead>();
+    try {
+      const sw = picks.filter((p) => p.horizon === "swing" && !!p.symbol && !isCrypto(String(p.symbol))).map((p) => ({ sym: String(p.symbol).toUpperCase(), long: !/short/i.test(p.bias || "") }));
+      if (sw.length) reads = await swingReads(db, sw.map((x) => x.sym));
+      for (const x of sw) if (reads.has(x.sym)) await logSwingCheck(db, x.sym, ny.date, x.long, swingCheck(reads.get(x.sym)!, x.long, mlOn));
+    } catch (e) { console.error("swing model reads", e); }
     if (lateForDay) picks = picks.filter((p) => p.horizon === "swing");
     // Swing mode: day-trade plans are still scored by the replay, but they are not traded.
     if (isSwing(await deskConfig(db))) picks = picks.filter((p) => p.horizon === "swing");
@@ -612,9 +620,6 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
     const paused = edge ? (["day", "swing"] as Horizon[]).filter((h) => edge[h].paused && picks.some((p) => hz(p) === h)) : [];
     if (paused.length) { for (const a of accounts) for (const h of paused) await riskLog(db, a.user, "*", "edge-guard", edge![h].text); for (const h of paused) await queueAlert(db, guardAlert(h, edge![h].text, ny.date)); picks = picks.filter((p) => !paused.includes(hz(p))); }
     if (pol.swing_long_only) picks = picks.filter((p) => !(hz(p) === "swing" && /short/i.test(p.bias || "") && !isCrypto(String(p.symbol || ""))));
-    // The swing model reads every stock swing pick of this scan, whether or not the check may stop anything: the reads are the record it is judged on.
-    let reads = new Map<string, SwingRead>();
-    try { const syms = picks.filter((p) => hz(p) === "swing" && !isCrypto(String(p.symbol || ""))).map((p) => String(p.symbol || "").toUpperCase()).filter(Boolean); if (syms.length) reads = await swingReads(db, syms); } catch { reads = new Map(); }
     if (gateOn || flagOn || reads.size) {
       // Three checks on every swing pick, and a record of each decision so the gate itself can be judged later
       // (Deep Analysis › Did the gate help?). The red-flag check and the swing model can only stop a trade; the debate must agree.
@@ -623,7 +628,7 @@ export async function autoTradeNewBriefs(db: D1Database, opts: { deepReady?: boo
       for (const p of picks) {
         if (hz(p) !== "swing" || isCrypto(String(p.symbol || ""))) { kept.push(p); continue; }
         const sym = String(p.symbol || "").toUpperCase(), long = !/short/i.test(p.bias || ""), flag = fl?.state === "done" ? fl.by[sym] ?? null : null;
-        const ml = reads.has(sym) ? swingCheck(reads.get(sym)!, long, mlOn) : null; if (ml) await logSwingCheck(db, sym, ny.date, long, ml);
+        const ml = reads.has(sym) ? swingCheck(reads.get(sym)!, long, mlOn) : null;
         const v = gateOn ? verdicts.get(sym) ?? (await deepVerdict(db, sym)) : null, g = swingGate({ symbol: sym, long, flag, ml, debate: gateOn, verdict: v });
         await logGate(db, b.id, sym, ny.date, g.decision, g.why);
         if (g.decision === "approved") { kept.push(gateOn ? { ...p, size_mult: g.mult, setup: `${p.setup ?? ""} · Deep Analysis agrees (${v?.rating}${g.mult < 1 ? `, ${Math.round(g.mult * 100)}% size` : ""})` } : p); continue; }
