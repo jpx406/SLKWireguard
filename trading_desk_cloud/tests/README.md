@@ -105,6 +105,7 @@ per check and exits non-zero when a check failed. `lib.cjs` has the shared helpe
 
 | File | What it covers |
 |---|---|
+| `factory.cjs` | How it works, at five window sizes, in the whole-line and the full-room view: through a whole debate the chat covers no label or counter, stays inside the picture, shows at least three lines in type of 11 px or more, and station labels do not collide. The 3D drawing is skipped except for the screenshots |
 | `smoke.cjs` | every screen at 1440, 1000 and 390 px: no script error, console error or failed request, no error box or banner, not empty, not stuck on "Loading…", no sideways overflow, the page itself not scrolled; then "no screen overflows sideways at 390 px" per screen; then the Auto Trader switch must not move the page at 1000, 820 and 390 px. Screens added to the page later are found automatically. The Flow screen needs an outside feed and is reported, not counted; small touch targets are reported, not counted |
 | `screens.cjs` | at 1440 and 390 px: the Invest screen (headline, one card per idea in API order, verdict badges, "Show every reason", no order placed); the desk-limits editor (the "Change" link on the blue-edged line opens the dialog, Cancel saves nothing, Save changes `GET /api/config` and the line on every screen, "Back to defaults"); the Quant Terminal's TERMINAL / PAIRS switch (pressed state, the pairs form, a pair typed into the form, switching back) |
 

@@ -365,7 +365,7 @@ The risk layer (`src/risk.ts`, enforced in `paper.ts`) follows one rule: the AI 
 
 ## How it works (the factory)
 
-**Home › How it works** shows `public/factory.html` in a frame: a 3D animation (three.js r128, vendored under `public/vendor/`) of a swing idea moving through the scan, the range gauge, the red-flag check, the debate, the risk gate and the paper account, with the scorecards feeding back. Agents are drawn as people, models and code as computers. The page reads no desk data (example tickers, illustrative stop rates) and also opens on its own at `/factory.html`. The frame is loaded when the screen opens and unloaded when you leave, so the animation costs nothing elsewhere.
+**Home › How it works** shows `public/factory.html` in a frame: a 3D animation (three.js r128, vendored under `public/vendor/`) of a swing idea moving through the scan, the range gauge, the red-flag check, the debate, the risk gate and the paper account, with the scorecards feeding back. Agents are drawn as people, models and code as computers. The page reads no desk data (example tickers, illustrative stop rates) and also opens on its own at `/factory.html`. The frame is loaded when the screen opens and unloaded when you leave, so the animation costs nothing elsewhere. **Full room** (above the picture) switches between the whole line and a close view of the debate room alone.
 
 ## Dashboard
 

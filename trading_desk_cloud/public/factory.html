@@ -38,7 +38,8 @@ button:hover { border-color: var(--ink); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .stage { position: relative; border-radius: 16px; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, var(--stage-a), var(--stage-b)); aspect-ratio: 16 / 8.6; max-width: 100%; box-shadow: 0 24px 60px -30px rgba(5, 10, 20, .7); }
-@media (max-width: 700px) { .stage { aspect-ratio: 4 / 5.2; } }
+@media (max-width: 1000px) { .stage { aspect-ratio: 4 / 3; } }
+@media (max-width: 700px) { .stage { aspect-ratio: 4 / 5.8; } }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
 .hud { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .lbl { position: absolute; transform: translate(-50%, -100%); padding: 5px 10px 6px; border-radius: 8px; background: var(--stage-chip); border: 1px solid var(--stage-line); color: var(--stage-ink); text-align: center; white-space: nowrap; pointer-events: auto; cursor: pointer; font: inherit; min-height: 0; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -46,26 +47,30 @@ button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-c
 .lbl.on { border-color: var(--stage-ink); box-shadow: 0 0 0 1px var(--stage-ink); }
 .lbl b { display: block; font-family: var(--display); font-size: 0.86rem; font-weight: 700; line-height: 1.15; }
 .lbl span { display: block; font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.09em; margin-top: 1px; }
-.chat { position: absolute; transform: translate(-50%, -100%); width: 258px; padding: 8px 10px 10px; border-radius: 12px; background: rgba(8, 13, 24, .88); border: 1px solid var(--stage-line); color: var(--stage-ink); font-size: 0.74rem; line-height: 1.3; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .8); }
+.chat { position: absolute; transform: translate(-50%, -100%); width: 280px; max-width: calc(100% - 16px); padding: 8px 10px 10px; border-radius: 12px; background: rgba(8, 13, 24, .88); border: 1px solid var(--stage-line); color: var(--stage-ink); font-size: 0.82rem; line-height: 1.3; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .8); }
 .chat[hidden] { display: none; }
-.chat-h { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--stage-muted); margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+.chat-h { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--stage-muted); margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
 .chat-h b { color: var(--stage-ink); }
 .chat ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .chat li { max-width: 90%; padding: 4px 8px 5px; border-radius: 9px 9px 9px 2px; background: rgba(160, 185, 220, .13); align-self: flex-start; animation: chat-pop .22s ease-out; }
-.chat li b { display: block; font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stage-muted); font-weight: 600; }
+.chat li b { display: block; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stage-muted); font-weight: 600; }
 .chat li.bull { background: rgba(52, 211, 153, .22); } .chat li.bull b { color: #6ee7b0; }
 .chat li.bear { align-self: flex-end; border-radius: 9px 9px 2px 9px; background: rgba(255, 107, 87, .22); } .chat li.bear b { color: #ff9a8a; }
 .chat li.boss { background: rgba(167, 139, 250, .3); font-weight: 600; } .chat li.boss b { color: #c4b0ff; }
 @keyframes chat-pop { from { opacity: 0; transform: translateY(6px) scale(.96); } }
 @media (prefers-reduced-motion: reduce) { .chat li { animation: none; } }
-@media (max-width: 700px) { .chat { left: 50% !important; top: 8px !important; transform: translateX(-50%); width: min(94%, 300px); font-size: 0.7rem; } }
+/* the full-room view: the stage frames the debate room alone, so the chat gets more space and the counters step aside */
+.stage.room .chat { width: 400px; font-size: 0.95rem; }
+.stage.room .tally, .stage.room .bin { display: none; }
 .bin { position: absolute; transform: translate(-50%, 0); font-family: var(--mono); font-size: 0.66rem; color: var(--stage-muted); white-space: nowrap; }
 .tally { position: absolute; left: 16px; top: 14px; display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .tally div { background: var(--stage-chip); border: 1px solid var(--stage-line); border-radius: 10px; padding: 7px 12px; color: var(--stage-muted); font-size: 0.72rem; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .tally b { display: block; font-family: var(--display); font-size: 1.25rem; line-height: 1.1; color: var(--stage-ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 1000px) { .tally { top: auto; bottom: 10px; } .bin { display: none; } }
+@media (max-width: 800px) { .lbl span { display: none; } }
 .hint { position: absolute; right: 16px; bottom: 12px; font-size: 0.72rem; color: var(--stage-muted); }
 .fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--stage-ink); padding: 24px; text-align: center; }
-@media (max-width: 700px) { .lbl span, .hint { display: none; } .lbl b { font-size: 0.7rem; } .lbl { padding: 3px 7px 4px; } .tally { top: auto; bottom: 10px; } .bin { display: none; } .tally div { padding: 5px 9px; } .tally b { font-size: 1rem; } }
+@media (max-width: 700px) { .lbl span, .hint { display: none; } .lbl b { font-size: 0.7rem; } .lbl { padding: 3px 7px 4px; } .tally { left: 8px; right: 8px; flex-wrap: nowrap; gap: 6px; } .tally div { flex: 1 1 0; min-width: 0; padding: 5px 8px; line-height: 1.2; } .tally b { font-size: 1rem; } }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 0.86rem; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 8px; }
 .legend i { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
@@ -95,6 +100,7 @@ dt { color: var(--muted); } dd { margin: 0; }
       <p class="lede">The desk as a factory. Each crate is one stock idea. It rides the line from the scan to the paper account, and most are pushed off on the way.</p>
     </div>
     <div class="controls">
+      <button id="room" type="button" aria-pressed="false">Full room</button>
       <button id="play" type="button" aria-pressed="true">Pause</button>
       <button id="speed" type="button" aria-label="Speed">Speed 1×</button>
       <button id="reset" type="button">Restart shift</button>
@@ -149,7 +155,7 @@ const STATIONS = [
     title: "Swing model: the machine-learning check", who: "A neural network and boosted decision trees, trained on daily price history",
     text: "Two models read the pick's chart the way a swing trader would: the 200-day trend, the 52-week range, momentum over three and six months, the volatility regime, the state of the market. They answer one question: will the price move 2 ATR up before 2 ATR down within 20 sessions? They may stop a pick only while they have a proven edge on data they never saw, and only when they are confident against it.",
     facts: [["Can it stop a trade?", "Only with a proven edge and 70% confidence against the pick"], ["Otherwise", "It watches: every read is logged and settled after 20 sessions"], ["Retrained", "Every Sunday, then re-scored on what came after"]] },
-  { id: "deep", x: 3.5, w: 5.4, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 6800, stopP: 0.45,
+  { id: "deep", x: 3.5, w: 5.4, name: "Debate room", kind: "multi", badge: "9 ROLES", workers: ["market analyst", "news analyst", "fundamentals analyst", "sentiment analyst", "bull", "bear", "trader", "risk desk", "manager"], ms: 10400, stopP: 0.45,
     reasons: ["manager rated Hold", "trader did not say Buy", "manager rated Underweight", "summary and report disagree"],
     title: "Debate room: Deep Analysis", who: "TradingAgents: nine roles played by agents in the sandbox",
     text: "Four analysts write reports on the market, the news, the fundamentals and the sentiment. A bull and a bear argue over them for two rounds (watch them go at it; the chat above the room shows the exchange). A trader proposes an action, the risk desk comments, and a manager gives the rating. The pick stays on the line only if the manager says Buy or Overweight and the trader says Buy.",
@@ -312,9 +318,9 @@ for (const st of STATIONS.slice(0, LAST)) box(0.09, 0.04, QCP.z + 2.25, lineM, s
 
 // ---------------------------------------------------------------- labels over the scene
 const labels = [];
-function addLabel(st, pos) { const b = document.createElement("button"); b.type = "button"; b.className = "lbl"; const n = document.createElement("b"); n.textContent = st.name; const s = document.createElement("span"); s.textContent = st.badge; s.style.color = HUDCOL[st.kind]; b.append(n, s); b.onclick = () => select(st.id); b.setAttribute("aria-label", `${st.name}: show what happens here`); hud.append(b); labels.push({ el: b, pos }); lblOf[st.id] = b; }
+function addLabel(st, pos) { const b = document.createElement("button"); b.type = "button"; b.className = "lbl"; const n = document.createElement("b"); n.textContent = st.name; const s = document.createElement("span"); s.textContent = st.badge; s.style.color = HUDCOL[st.kind]; b.append(n, s); b.onclick = () => select(st.id); b.setAttribute("aria-label", `${st.name}: show what happens here`); hud.append(b); labels.push({ el: b, pos, up: STATIONS.indexOf(st) % 2 }); lblOf[st.id] = b; }
 for (const st of STATIONS) addLabel(st, new THREE.Vector3(st.x, GAL + (st.id === "deep" ? 2.75 : 2.3), st.id === "deep" ? GAL_Z - 1.2 : GAL_Z));
-addLabel(QC, new THREE.Vector3(QCP.x, 3.6, QCP.z));
+addLabel(QC, new THREE.Vector3(QCP.x, 0.5, QCP.z + 1.3));
 const binLabels = {};
 for (const st of STATIONS) if (st.stopP > 0) { const d = document.createElement("div"); d.className = "bin"; d.textContent = "0 stopped"; hud.append(d); binLabels[st.id] = d; labels.push({ el: d, pos: new THREE.Vector3(st.x, 0, BIN_Z + 1.4) }); }
 linAll(scene);
@@ -325,13 +331,17 @@ const controls = THREE.OrbitControls ? new THREE.OrbitControls(camera, canvas) :
 if (controls) { controls.target.copy(TARGET); controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enableZoom = false; controls.enablePan = false; controls.minPolarAngle = 0.55; controls.maxPolarAngle = 1.38; controls.minAzimuthAngle = -0.9; controls.maxAzimuthAngle = 0.9;
   if (matchMedia("(pointer: coarse)").matches) { controls.enabled = false; $("hint").hidden = true; canvas.style.touchAction = "pan-y"; } }
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let userMoved = false, narrow = false; if (controls) controls.addEventListener("start", () => { userMoved = true; $("hint").hidden = true; });
+const DEEP_X = STATIONS.find((x) => x.id === "deep").x; let userMoved = false, narrow = false, roomView = false, stagger = false; if (controls) controls.addEventListener("start", () => { userMoved = true; $("hint").hidden = true; });
 function fit() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h;
-  // far enough back that the whole line (about 34 units long) fits the width
-  narrow = w < 560 && !reduce; TARGET.y = 1.5; const half = narrow ? 8.2 : 17.9, vfov = (camera.fov * Math.PI) / 180, hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect), dist = half / Math.tan(hfov / 2);
-  const dir = new THREE.Vector3(0.05, 0.62, 1).normalize(); camera.position.copy(TARGET).addScaledVector(dir, dist); camera.far = dist * 4; camera.setViewOffset(w, h, 0, -Math.round(h * (narrow ? 0.2 : 0.09)), w, h); /* the scene sits lower, leaving room for the debate chat above it */ camera.updateProjectionMatrix(); camera.lookAt(TARGET); if (controls) controls.update(); userMoved = false;
+  // Two views. The whole line: far enough back that it (about 34 units long) fits the width. The full room: the debate
+  // room alone, fitted to both the width and the height. Either way the scene sits low, leaving room for the chat above.
+  const tan = Math.tan((camera.fov * Math.PI) / 360);
+  narrow = w < 560 && !reduce && !roomView; stagger = !roomView && w < 1200;
+  if (roomView) TARGET.set(DEEP_X, GAL + 0.9, GAL_Z - 0.55); else TARGET.set(0, 1.5, 1.5);
+  const dist = roomView ? Math.max(3.9 / (tan * camera.aspect), 3.9 / tan) : (narrow ? 8.2 : 17.9) / (tan * camera.aspect), low = roomView ? 0.24 : narrow ? 0.2 : stagger ? 0.2 : 0.12;
+  const dir = new THREE.Vector3(0.05, roomView ? 0.72 : 0.62, 1).normalize(); camera.position.copy(TARGET).addScaledVector(dir, dist); camera.far = dist * 4; camera.setViewOffset(w, h, 0, -Math.round(h * low), w, h); camera.updateProjectionMatrix(); camera.lookAt(TARGET); if (controls) { controls.target.copy(TARGET); controls.update(); } userMoved = false;
 }
 new ResizeObserver(fit).observe(stage); fit();
 
@@ -362,9 +372,10 @@ function debateScript(stop) { const a = pick(DEB.analyst), o = pick(DEB.open), r
     [7, stop ? "Too much event risk for a 20-day hold." : "Half size until the record is in."], [8, stop ? "Rating: Hold. Off the line." : pick(["Rating: Buy. Send it on.", "Rating: Overweight. Go."])]]; }
 const chat = document.createElement("div"); chat.className = "chat"; chat.hidden = true; chat.setAttribute("aria-hidden", "true");
 const chatH = document.createElement("div"); chatH.className = "chat-h"; const chatL = document.createElement("ol"); chat.append(chatH, chatL); hud.append(chat);
-const chatPos = new THREE.Vector3(STATIONS.find((x) => x.id === "deep").x + 0.7, GAL + 3.9, GAL_Z - 1.2); let chatFor = null, chatN = 0, chatHide = 0;
+let chatFor = null, chatN = 0, chatHide = 0;
 function chatOpen(c) { chatFor = c; chatN = 0; chatL.textContent = ""; chatH.textContent = ""; const a = document.createElement("span"); a.textContent = "Debate room · live"; const b = document.createElement("b"); b.textContent = c.tk; chatH.append(a, b); chat.hidden = false; chatHide = 0; }
 function chatSay(role, text) { const li = document.createElement("li"); li.className = role === 4 ? "bull" : role === 5 ? "bear" : role === 8 ? "boss" : ""; const w = document.createElement("b"); w.textContent = DEB_ROLE[role]; li.append(w, text); chatL.append(li); while (chatL.children.length > 4) chatL.firstChild.remove(); }
+
 const SLOTS = []; for (const y of [0.74, 1.64, 2.54]) for (const dx of [-1.05, 0, 1.05]) SLOTS.push(new THREE.Vector3(STATIONS[LAST].x + dx, y + CR.h / 2, RACK_Z));
 function step(dt) {
   t += dt;
@@ -423,10 +434,22 @@ function draw() {
   if (controls) controls.update();
   renderer.render(scene, camera);
   const w = stage.clientWidth, h = stage.clientHeight, v = new THREE.Vector3();
-  if (!chat.hidden) { v.copy(chatPos).project(camera); if (v.z < 1) { chat.style.left = `${Math.max(140, Math.min(w - 140, (v.x * 0.5 + 0.5) * w)).toFixed(1)}px`; chat.style.top = `${Math.max(chat.offsetHeight + 6, (-v.y * 0.5 + 0.5) * h).toFixed(1)}px`; } }
-  for (const l of labels) { v.copy(l.pos).project(camera); const vis = v.z < 1 && v.x > -1.15 && v.x < 1.15; l.el.hidden = !vis; if (vis) { l.el.style.left = `${((v.x * 0.5 + 0.5) * w).toFixed(1)}px`; l.el.style.top = `${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px`; } }
+  const seen = [];
+  for (const l of labels) { v.copy(l.pos).project(camera); const vis = v.z < 1 && v.x > -1.15 && v.x < 1.15; l.el.hidden = !vis; if (!vis) continue;
+    const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h - (stagger && l.up ? l.el.offsetHeight + 14 : 0); // where names would collide, every second one moves up a row
+    l.el.style.left = `${x.toFixed(1)}px`; l.el.style.top = `${y.toFixed(1)}px`; if (l.el.classList.contains("lbl")) seen.push({ l: x - l.el.offsetWidth / 2, r: x + l.el.offsetWidth / 2, top: y - l.el.offsetHeight }); }
+  if (!chat.hidden) placeChat(w, seen);
 }
-function frame(now) { const dt = Math.min(60, now - last); last = now; if (running) { step(dt * speed); if (!userMoved && !reduce) { const px = narrow ? Math.sin(now / 7000) * 11.2 : 0; camera.position.x += px - TARGET.x; TARGET.x = px; const a = narrow ? 0 : Math.sin(now / 9000) * 0.1, d = camera.position.distanceTo(TARGET), y = camera.position.y - TARGET.y, r = Math.sqrt(Math.max(0.01, d * d - y * y)); camera.position.set(TARGET.x + Math.sin(a + 0.05) * r, camera.position.y, TARGET.z + Math.cos(a + 0.05) * r); camera.lookAt(TARGET); } }
+// The chat stands over the debate room, above every label it would otherwise cover and clear of the counters. When the
+// space above is short, the oldest lines go first.
+function placeChat(w, seen) {
+  const half = chat.offsetWidth / 2, deepL = lblOf.deep, tl = document.querySelector(".tally"), left = !roomView && tl.offsetTop < 40 ? tl.offsetLeft + tl.offsetWidth + 8 : 8;
+  const x = narrow || deepL.hidden ? w / 2 : Math.max(left + half, Math.min(w - 8 - half, parseFloat(deepL.style.left)));
+  let base = stage.clientHeight * 0.5; for (const b of seen) if (b.r > x - half - 4 && b.l < x + half + 4) base = Math.min(base, b.top - 8);
+  while (chatL.children.length > 1 && chat.offsetHeight > base - 6) chatL.firstChild.remove();
+  chat.style.left = `${x.toFixed(1)}px`; chat.style.top = `${Math.max(chat.offsetHeight + 6, base).toFixed(1)}px`;
+}
+function frame(now) { const dt = Math.min(60, now - last); last = now; if (running) { step(dt * speed); if (!userMoved && !reduce) { const px = roomView ? DEEP_X : narrow ? Math.sin(now / 7000) * 11.2 : 0; camera.position.x += px - TARGET.x; TARGET.x = px; const a = narrow ? 0 : Math.sin(now / 9000) * (roomView ? 0.06 : 0.1), d = camera.position.distanceTo(TARGET), y = camera.position.y - TARGET.y, r = Math.sqrt(Math.max(0.01, d * d - y * y)); camera.position.set(TARGET.x + Math.sin(a + 0.05) * r, camera.position.y, TARGET.z + Math.cos(a + 0.05) * r); camera.lookAt(TARGET); if (controls) controls.target.copy(TARGET); } }
   draw(); requestAnimationFrame(frame); }
 function setRun(on) { running = on; $("play").textContent = on ? "Pause" : "Play"; $("play").setAttribute("aria-pressed", String(on)); }
 function reset() { for (const c of crates) kill(c); crates = []; shelf = []; for (const o of orbs) scene.remove(o.m); orbs = []; t = 0; seq = 0; counts = { in: 0, stop: 0, out: 0 }; stopBy = {}; for (const id in S3) { S3[id].busy = 0; S3[id].push = 0; S3[id].pulse = 0; }
@@ -435,6 +458,7 @@ function reset() { for (const c of crates) kill(c); crates = []; shelf = []; for
   for (let i = LAST - 1; i >= 1; i--) spawn(i, STATIONS[i].x - STATIONS[i].w / 2 - 0.9 - i * 0.15);
   for (let i = 0; i < 3; i++) { const c = spawn(LAST, 0); c.phase = "stored"; c.slot = i; c.mesh.position.copy(SLOTS[i]); shelf.push(c); counts.out++; }
   nextSpawn = 900; nextGrade = 1500; tally(); }
+$("room").onclick = (e) => { roomView = !roomView; stage.classList.toggle("room", roomView); e.currentTarget.setAttribute("aria-pressed", String(roomView)); fit(); draw(); if (roomView) select("deep"); };
 $("play").onclick = () => setRun(!running);
 $("speed").onclick = (e) => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; e.currentTarget.textContent = `Speed ${speed}×`; };
 $("reset").onclick = () => { reset(); setRun(true); };
